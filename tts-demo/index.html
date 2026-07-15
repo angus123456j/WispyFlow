@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WhispyFlow — Voice Lab</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        background: #F2F0EC;
+        color: #2c2a26;
+        min-height: 100vh;
+        -webkit-font-smoothing: antialiased;
+      }
+      .shell {
+        max-width: 820px;
+        margin: 0 auto;
+        padding: 28px 20px 64px;
+      }
+      header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 22px;
+      }
+      h1 {
+        font-size: 1.45rem;
+        letter-spacing: -0.4px;
+        font-weight: 650;
+      }
+      .sub {
+        margin-top: 4px;
+        color: #8a857c;
+        font-size: 0.9rem;
+        line-height: 1.4;
+      }
+      .badge {
+        flex-shrink: 0;
+        padding: 5px 10px;
+        border-radius: 999px;
+        background: #fff;
+        border: 1px solid #E4E1D8;
+        font-size: 11px;
+        font-weight: 600;
+        color: #B03BC9;
+      }
+      .card {
+        background: #FAF9F6;
+        border: 1px solid #E4E1D8;
+        border-radius: 14px;
+        padding: 16px;
+        margin-bottom: 14px;
+      }
+      label.field {
+        display: block;
+        font-size: 11.5px;
+        font-weight: 650;
+        letter-spacing: 0.3px;
+        text-transform: uppercase;
+        color: #8a857c;
+        margin-bottom: 8px;
+      }
+      textarea {
+        width: 100%;
+        min-height: 78px;
+        resize: vertical;
+        padding: 12px 14px;
+        border: 1px solid #E4E1D8;
+        border-radius: 10px;
+        background: #fff;
+        color: #2c2a26;
+        font: inherit;
+        font-size: 14px;
+        line-height: 1.45;
+        outline: none;
+      }
+      textarea:focus { border-color: #D04EEA; }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+        margin-top: 12px;
+      }
+      .speed {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        color: #55514a;
+      }
+      input[type="range"] {
+        width: 120px;
+        accent-color: #D04EEA;
+      }
+      button.primary {
+        padding: 9px 14px;
+        border: none;
+        border-radius: 10px;
+        background: #D04EEA;
+        color: #fff;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button.primary:hover { background: #BC3BD6; }
+      button.primary:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      button.ghost {
+        padding: 9px 12px;
+        border: 1px solid #E4E1D8;
+        border-radius: 10px;
+        background: #fff;
+        color: #3d3a35;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      button.ghost:hover { background: #F2F0EC; }
+      .status {
+        margin-top: 10px;
+        font-size: 12.5px;
+        color: #8a857c;
+        min-height: 1.3em;
+      }
+      .status.busy { color: #B03BC9; }
+      .status.err { color: #dc2626; }
+      .bar {
+        margin-top: 10px;
+        height: 4px;
+        border-radius: 999px;
+        background: #E7E4DC;
+        overflow: hidden;
+        display: none;
+      }
+      .bar.on { display: block; }
+      .bar > span {
+        display: block;
+        height: 100%;
+        width: 0%;
+        background: #D04EEA;
+        transition: width 0.2s ease;
+      }
+      h2 {
+        font-size: 0.95rem;
+        margin: 18px 0 10px;
+        letter-spacing: -0.2px;
+      }
+      .hint {
+        font-size: 12.5px;
+        color: #8a857c;
+        margin: -4px 0 12px;
+        line-height: 1.4;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+        gap: 8px;
+      }
+      .voice {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
+        padding: 11px 12px;
+        border: 1px solid #E4E1D8;
+        border-radius: 12px;
+        background: #fff;
+        cursor: pointer;
+        text-align: left;
+        font: inherit;
+        transition: border-color 0.12s, box-shadow 0.12s, transform 0.12s;
+      }
+      .voice:hover {
+        border-color: #D04EEA;
+        transform: translateY(-1px);
+      }
+      .voice.active {
+        border-color: #D04EEA;
+        box-shadow: 0 0 0 2px rgba(208, 78, 234, 0.18);
+      }
+      .voice .name {
+        font-size: 13.5px;
+        font-weight: 650;
+        color: #2c2a26;
+      }
+      .voice .meta {
+        font-size: 11px;
+        color: #8a857c;
+      }
+      .voice .grade {
+        margin-top: 4px;
+        font-size: 10.5px;
+        font-weight: 700;
+        color: #B03BC9;
+        letter-spacing: 0.2px;
+      }
+      .tabs {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 12px;
+      }
+      .tab {
+        padding: 7px 12px;
+        border-radius: 999px;
+        border: 1px solid #E4E1D8;
+        background: #fff;
+        font: inherit;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: #55514a;
+        cursor: pointer;
+      }
+      .tab.on {
+        background: #D04EEA;
+        border-color: #D04EEA;
+        color: #fff;
+      }
+      .engine {
+        display: none;
+      }
+      .engine.on { display: block; }
+      footer {
+        margin-top: 28px;
+        font-size: 12px;
+        color: #A8A399;
+        line-height: 1.5;
+      }
+      footer a { color: #B03BC9; }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <header>
+        <div>
+          <h1>WhispyFlow — Voice Lab</h1>
+          <p class="sub">
+            Tiny local tester for open-source text-to-speech voices.
+            Everything stays in your browser.
+          </p>
+        </div>
+        <div class="badge" id="engine-badge">Loading…</div>
+      </header>
+
+      <div class="card">
+        <label class="field" for="text">Sample text</label>
+        <textarea id="text">Hello — this is WhispyFlow. Local voice dictation in, natural speech out. Which of these voices feels right?</textarea>
+        <div class="row">
+          <label class="speed">
+            Speed
+            <input id="speed" type="range" min="0.7" max="1.4" step="0.05" value="1" />
+            <span id="speed-label">1.00×</span>
+          </label>
+          <button class="primary" id="speak" disabled>Speak selected voice</button>
+          <button class="ghost" id="stop" type="button">Stop</button>
+        </div>
+        <div class="bar" id="bar"><span id="bar-fill"></span></div>
+        <p class="status" id="status">Starting up…</p>
+      </div>
+
+      <h2>Kokoro voices</h2>
+      <p class="hint">
+        First load downloads the model (~80–150 MB). After that it’s cached.
+        Click a voice to hear it.
+      </p>
+      <div class="grid" id="kokoro-voices"></div>
+
+      <footer>
+        Powered by
+        <a href="https://github.com/hexgrad/kokoro" target="_blank" rel="noreferrer">Kokoro</a>
+        (Apache 2.0) via
+        <a href="https://www.npmjs.com/package/kokoro-js" target="_blank" rel="noreferrer">kokoro-js</a>.
+      </footer>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

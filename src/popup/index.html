@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WhispyFlow</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        width: 300px;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        background: #F2F0EC;
+        color: #2c2a26;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 16px 18px 14px;
+      }
+      .header img {
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        border: 1px solid #E4E1D8;
+      }
+      .header .name {
+        font-size: 14.5px;
+        font-weight: 650;
+        letter-spacing: -0.2px;
+        line-height: 1.2;
+      }
+      .header .tagline {
+        font-size: 11.5px;
+        color: #8a857c;
+        margin-top: 1px;
+      }
+
+      .divider {
+        height: 1px;
+        background: #E4E1D8;
+        margin: 0 18px;
+      }
+
+      .body { padding: 14px 18px 16px; }
+
+      .shortcut-card {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 11px 12px;
+        background: #FAF9F6;
+        border: 1px solid #E4E1D8;
+        border-radius: 10px;
+        font-size: 12.5px;
+        color: #55514a;
+      }
+      kbd {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 22px;
+        height: 22px;
+        padding: 0 6px;
+        border-radius: 6px;
+        background: #fff;
+        border: 1px solid #DDD9CF;
+        box-shadow: 0 1px 0 #DDD9CF;
+        font-family: inherit;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: #2c2a26;
+      }
+
+      .setting {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-top: 14px;
+        font-size: 13px;
+        color: #3d3a35;
+        cursor: pointer;
+        user-select: none;
+      }
+      .switch {
+        position: relative;
+        width: 34px;
+        height: 20px;
+        flex-shrink: 0;
+      }
+      .switch input {
+        position: absolute;
+        opacity: 0;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        cursor: pointer;
+      }
+      .track {
+        position: absolute;
+        inset: 0;
+        border-radius: 999px;
+        background: #DDD9CF;
+        transition: background 0.18s ease;
+        pointer-events: none;
+      }
+      .track::after {
+        content: '';
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+        transition: transform 0.18s ease;
+      }
+      .switch input:checked + .track { background: #D04EEA; }
+      .switch input:checked + .track::after { transform: translateX(14px); }
+
+      button {
+        width: 100%;
+        margin-top: 16px;
+        padding: 10px 12px;
+        border: none;
+        border-radius: 10px;
+        background: #D04EEA;
+        color: #fff;
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.1px;
+        cursor: pointer;
+        transition: background 0.15s ease;
+      }
+      button:hover { background: #BC3BD6; }
+      button:active { background: #A930C2; }
+
+      .status {
+        margin-top: 8px;
+        font-size: 11.5px;
+        color: #8a857c;
+        text-align: center;
+        min-height: 1.2em;
+      }
+
+      .footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 18px 12px;
+        border-top: 1px solid #E4E1D8;
+        margin-top: 4px;
+      }
+      .footer a {
+        color: #B03BC9;
+        text-decoration: none;
+        font-size: 12px;
+        font-weight: 500;
+      }
+      .footer a:hover { text-decoration: underline; }
+      .footer .version {
+        font-size: 11px;
+        color: #A8A399;
+        font-variant-numeric: tabular-nums;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      <img src="/public/icons/icon-48.png" alt="" />
+      <div>
+        <div class="name">WhispyFlow</div>
+        <div class="tagline">Local voice dictation for the web</div>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="body">
+      <div class="shortcut-card">
+        <span>Hold</span>
+        <kbd>⌘</kbd><kbd>⇧</kbd><kbd>U</kbd>
+        <span>and speak</span>
+      </div>
+
+      <label class="setting" for="show-fab">
+        <span>Show mic button on pages</span>
+        <span class="switch">
+          <input type="checkbox" id="show-fab" checked />
+          <span class="track"></span>
+        </span>
+      </label>
+
+      <button id="toggle-btn" type="button">Start listening</button>
+      <p id="status" class="status"></p>
+    </div>
+
+    <div class="footer">
+      <a href="#" id="options-link">Settings</a>
+      <span class="version" id="version"></span>
+    </div>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

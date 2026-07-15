@@ -1,0 +1,342 @@
+import type { Message } from '../shared/messages'
+import type { Language, Settings } from '../shared/types'
+import { isContextInvalidatedError, isExtensionValid, isShortcutEvent, prepareInjection } from '../shared/constants'
+import { getSettings, saveSettings } from '../shared/storage'
+import {
+  startMicCapture,
+  stopMicCapture,
+  recordingActive,
+  drainPcm,
+  bufferedSeconds,
+  TARGET_RATE,
+} from './audio-recorder'
+import { float32ToWav } from '../offscreen/wav'
+import {
+  createOverlay,
+  updateOverlay,
+  hideOverlay,
+  showToast,
+  createWidget,
+  updateWidgetLanguage,
+  setFabRecording,
+} from './overlay'
+import { insertTextAtCursor } from './insert-text'
+
+const EXTENSION_VERSION = chrome.runtime.getManifest().version
+const REFRESH_HINT = 'WhispyFlow was reloaded — refresh this page (⌘R) to reconnect'
+const CHUNK_SECONDS = 4
+const MIN_CHUNK_SECONDS = 0.3
+
+const IS_BLANK_SUBFRAME = window.top !== window.self && location.href === 'about:blank'
+
+if (IS_BLANK_SUBFRAME && prepareInjection(EXTENSION_VERSION)) {
+  // Google Docs (and similar) focus a hidden about:blank iframe for keyboard
+  // input. Forward hold-to-talk events to the top frame, which owns the session.
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (!isShortcutEvent(event)) return
+      event.preventDefault()
+      event.stopPropagation()
+      window.top?.postMessage({ __whispyflow: 'hold-start' }, '*')
+    },
+    true,
+  )
+
+  window.addEventListener(
+    'keyup',
+    (event) => {
+      const key = event.key
+      if (key.toLowerCase() === 'u' || key === 'Meta' || key === 'Shift' || key === 'Control') {
+        window.top?.postMessage({ __whispyflow: 'hold-end' }, '*')
+      }
+    },
+    true,
+  )
+
+  window.addEventListener('blur', () => {
+    window.top?.postMessage({ __whispyflow: 'hold-end' }, '*')
+  })
+} else if (prepareInjection(EXTENSION_VERSION)) {
+  let overlayHost: HTMLElement | null = null
+  let sessionActive = false
+  let starting = false
+  let releaseAfterStart = false
+  let holdSession = false
+  let streamTimer: number | null = null
+  let insertedAny = false
+  let clipboardBuffer = ''
+  let queue: Promise<void> = Promise.resolve()
+
+  function ensureOverlay(): void {
+    if (overlayHost) return
+    overlayHost = createOverlay()
+    document.documentElement.appendChild(overlayHost)
+  }
+
+  function showError(message: string): void {
+    ensureOverlay()
+    updateOverlay('idle')
+    showToast(overlayHost, message)
+    setFabRecording(false)
+  }
+
+  function handleDisconnected(): void {
+    showError(REFRESH_HINT)
+    document.getElementById('whispyflow-fab')?.remove()
+  }
+
+  async function transcribeAndInsert(pcm: Float32Array): Promise<void> {
+    if (pcm.length < TARGET_RATE * MIN_CHUNK_SECONDS) return
+
+    const settings = await getSettings()
+    const wavBlob = float32ToWav(pcm, TARGET_RATE)
+    const buffer = await wavBlob.arrayBuffer()
+
+    const response = (await chrome.runtime.sendMessage({
+      type: 'TRANSCRIBE_AUDIO',
+      audio: Array.from(new Uint8Array(buffer)),
+      language: settings.language,
+      model: settings.model,
+    } satisfies Message)) as { text?: string; error?: string } | undefined
+
+    if (response?.error) {
+      ensureOverlay()
+      showToast(overlayHost, response.error)
+      return
+    }
+
+    const text = (response?.text ?? '').trim()
+    if (!text) return
+
+    const inserted = insertTextAtCursor(text + ' ')
+    if (inserted) {
+      insertedAny = true
+    } else {
+      clipboardBuffer += text + ' '
+    }
+  }
+
+  function enqueuePcm(pcm: Float32Array): Promise<void> {
+    queue = queue
+      .then(() => transcribeAndInsert(pcm))
+      .catch((error: unknown) => {
+        if (isContextInvalidatedError(error)) {
+          handleDisconnected()
+          return
+        }
+        ensureOverlay()
+        showToast(overlayHost, error instanceof Error ? error.message : 'Transcription failed')
+      })
+    return queue
+  }
+
+  async function startSession(): Promise<void> {
+    if (sessionActive || starting) return
+
+    if (!isExtensionValid()) {
+      handleDisconnected()
+      return
+    }
+
+    starting = true
+    ensureOverlay()
+    updateOverlay('loading')
+    setFabRecording(true)
+
+    try {
+      await startMicCapture()
+      sessionActive = true
+      insertedAny = false
+      clipboardBuffer = ''
+      updateOverlay('recording')
+
+      streamTimer = window.setInterval(() => {
+        if (recordingActive() && bufferedSeconds() >= CHUNK_SECONDS) {
+          void enqueuePcm(drainPcm())
+        }
+      }, 500)
+    } catch (error) {
+      setFabRecording(false)
+      if (isContextInvalidatedError(error)) {
+        handleDisconnected()
+      } else {
+        showError(error instanceof Error ? error.message : 'Microphone access failed')
+      }
+    } finally {
+      starting = false
+      if (releaseAfterStart) {
+        releaseAfterStart = false
+        void endSession()
+      }
+    }
+  }
+
+  async function endSession(): Promise<void> {
+    if (starting) {
+      releaseAfterStart = true
+      return
+    }
+    if (!sessionActive) return
+
+    sessionActive = false
+    holdSession = false
+
+    if (streamTimer !== null) {
+      clearInterval(streamTimer)
+      streamTimer = null
+    }
+
+    setFabRecording(false)
+    updateOverlay('transcribing')
+
+    try {
+      const tail = await stopMicCapture()
+      await enqueuePcm(tail)
+      await queue
+
+      if (clipboardBuffer.trim()) {
+        await navigator.clipboard.writeText(clipboardBuffer.trim())
+        showToast(overlayHost, 'Copied to clipboard — no text field focused')
+      } else if (!insertedAny) {
+        showToast(overlayHost, 'No speech detected')
+      }
+    } catch (error) {
+      if (isContextInvalidatedError(error)) {
+        handleDisconnected()
+        return
+      }
+      showError(error instanceof Error ? error.message : 'Dictation failed')
+      return
+    } finally {
+      clipboardBuffer = ''
+    }
+
+    updateOverlay('idle')
+    setTimeout(() => hideOverlay(overlayHost), 400)
+  }
+
+  function toggleSession(): void {
+    if (sessionActive || starting) {
+      void endSession()
+    } else {
+      void startSession()
+    }
+  }
+
+  chrome.runtime.onMessage.addListener((message: Message, _sender, sendResponse) => {
+    switch (message.type) {
+      case 'PING':
+        sendResponse({ ok: true })
+        break
+
+      case 'LOCAL_TOGGLE':
+        toggleSession()
+        sendResponse({ ok: true })
+        break
+
+      case 'SHOW_TOAST':
+        ensureOverlay()
+        showToast(overlayHost, message.message)
+        sendResponse({ ok: true })
+        break
+    }
+
+    return false
+  })
+
+  // Hold-to-talk: keydown starts, releasing any part of the combo stops.
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (!isExtensionValid()) return
+      if (!isShortcutEvent(event)) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (!sessionActive && !starting) {
+        holdSession = true
+        void startSession()
+      }
+    },
+    true,
+  )
+
+  window.addEventListener(
+    'keyup',
+    (event) => {
+      if (!holdSession) return
+      const key = event.key
+      if (key.toLowerCase() === 'u' || key === 'Meta' || key === 'Shift' || key === 'Control') {
+        holdSession = false
+        void endSession()
+      }
+    },
+    true,
+  )
+
+  // Safety net: stop if the window loses focus mid-hold (e.g. Cmd+Tab).
+  window.addEventListener('blur', () => {
+    if (holdSession) {
+      holdSession = false
+      void endSession()
+    }
+  })
+
+  if (window.top === window.self) {
+    function mountWidget(language: Language): void {
+      document.getElementById('whispyflow-fab')?.remove()
+      const widget = createWidget(language, {
+        onMic: () => toggleSession(),
+        onSelectLanguage: (next) => {
+          void (async () => {
+            const settings = await getSettings()
+            await saveSettings({ ...settings, language: next })
+            updateWidgetLanguage(next)
+          })()
+        },
+        onHide: () => {
+          void (async () => {
+            const settings = await getSettings()
+            await saveSettings({ ...settings, showFab: false })
+            document.getElementById('whispyflow-fab')?.remove()
+            ensureOverlay()
+            showToast(overlayHost, 'Mic hidden — hold ⌘⇧U to dictate. Re-enable in the WhispyFlow popup.')
+          })()
+        },
+      })
+      document.documentElement.appendChild(widget)
+    }
+
+    void getSettings().then((settings) => {
+      if (settings.showFab) mountWidget(settings.language)
+    })
+
+    // React to settings changes from the popup, options page, or other tabs.
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local' || !changes.settings) return
+      const next = changes.settings.newValue as Settings | undefined
+      if (!next) return
+
+      const existing = document.getElementById('whispyflow-fab')
+      if (next.showFab && !existing) {
+        mountWidget(next.language)
+      } else if (!next.showFab && existing) {
+        existing.remove()
+      } else if (next.showFab) {
+        updateWidgetLanguage(next.language)
+      }
+    })
+
+    // Hold events forwarded from hidden input iframes (Google Docs).
+    window.addEventListener('message', (event) => {
+      const flag = (event.data as { __whispyflow?: string } | null)?.__whispyflow
+      if (flag === 'hold-start' && !sessionActive && !starting) {
+        holdSession = true
+        void startSession()
+      } else if (flag === 'hold-end' && holdSession) {
+        holdSession = false
+        void endSession()
+      }
+    })
+  }
+}

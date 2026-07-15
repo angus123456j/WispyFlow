@@ -1,0 +1,6 @@
+node_modules/
+dist/
+releases/*.zip
+tts-demo/dist/
+.DS_Store
+*.local

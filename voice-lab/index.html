@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Whispy Voice Lab</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header>
+        <div class="brand">
+          <img src="/logo.png" alt="" width="36" height="36" />
+          <div>
+            <h1>Whispy Voice Lab</h1>
+            <p>Compare open-source voices in your browser — nothing leaves your machine.</p>
+          </div>
+        </div>
+      </header>
+
+      <section class="panel">
+        <label class="field">
+          <span>Text to speak</span>
+          <textarea id="text" rows="4">Hello! This is Whispy Voice Lab. I'm testing how natural this voice sounds when reading text aloud.</textarea>
+        </label>
+
+        <div class="samples">
+          <button type="button" class="chip" data-sample="short">Short</button>
+          <button type="button" class="chip" data-sample="story">Story</button>
+          <button type="button" class="chip" data-sample="zh">Chinese</button>
+          <button type="button" class="chip" data-sample="es">Spanish</button>
+        </div>
+      </section>
+
+      <section class="panel controls">
+        <label class="field compact">
+          <span>Engine</span>
+          <select id="engine">
+            <option value="browser">Chrome built-in (instant)</option>
+            <option value="kokoro">Kokoro — natural neural (~80 MB first load)</option>
+            <option value="kitten">KittenTTS — lightweight neural (~45–80 MB)</option>
+          </select>
+        </label>
+
+        <label class="field compact">
+          <span>Voice</span>
+          <select id="voice"></select>
+        </label>
+
+        <label class="field compact kitten-only hidden" id="kitten-model-wrap">
+          <span>Kitten model</span>
+          <select id="kitten-model">
+            <option value="onnx-community/KittenTTS-Nano-v0.8-ONNX">Nano — fastest</option>
+            <option value="onnx-community/KittenTTS-Micro-v0.8-ONNX" selected>Micro — balanced</option>
+            <option value="onnx-community/KittenTTS-Mini-v0.8-ONNX">Mini — best quality</option>
+          </select>
+        </label>
+
+        <label class="field compact">
+          <span>Speed <strong id="speed-val">1.0×</strong></span>
+          <input id="speed" type="range" min="0.6" max="1.6" step="0.1" value="1" />
+        </label>
+
+        <button id="play" type="button" class="primary">▶ Play voice</button>
+        <button id="stop" type="button" class="ghost">Stop</button>
+      </section>
+
+      <p id="status" class="status">Pick an engine and voice, then press Play. First neural load may take 30–60 seconds.</p>
+
+      <section class="panel compare">
+        <h2>Quick compare</h2>
+        <p class="hint">One-click samples of popular voices (loads models on demand).</p>
+        <div id="compare-grid" class="compare-grid"></div>
+      </section>
+
+      <footer>
+        <span>Engines: Web Speech API · <a href="https://github.com/hexgrad/kokoro" target="_blank" rel="noreferrer">Kokoro</a> · <a href="https://github.com/Algiras/kitten-tts-js" target="_blank" rel="noreferrer">KittenTTS</a></span>
+      </footer>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
