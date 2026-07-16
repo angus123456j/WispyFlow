@@ -4,7 +4,7 @@ export default defineManifest({
   manifest_version: 3,
   name: 'WhispyFlow',
   description: 'Free, local voice dictation & read-aloud. Hold Cmd+Shift+U to dictate; select text + Cmd+Shift+Space to hear it.',
-  version: '0.6.7',
+  version: '0.6.9',
   icons: {
     '16': 'public/icons/icon-16.png',
     '48': 'public/icons/icon-48.png',
@@ -41,7 +41,19 @@ export default defineManifest({
       match_about_blank: true,
     },
   ],
-  permissions: ['storage', 'activeTab', 'offscreen', 'tabs', 'scripting', 'webNavigation', 'sidePanel', 'alarms'],
+  permissions: [
+    'storage',
+    'activeTab',
+    'offscreen',
+    'tabs',
+    'scripting',
+    'webNavigation',
+    'sidePanel',
+    'alarms',
+    // Drive PDF / Docs: transient copy fallback when DOM selection is empty
+    'clipboardRead',
+    'clipboardWrite',
+  ],
   host_permissions: ['<all_urls>'],
   // Required for running the Whisper WASM engine inside extension pages
   content_security_policy: {

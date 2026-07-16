@@ -3,6 +3,7 @@ import type { Language, ModelSize, TtsVoiceId } from '../shared/types'
 import { translateFast } from '../shared/translate-fast'
 import {
   clearBadge,
+  collectSelectionFromTab,
   getActiveTabId,
   sendToAllFrames,
   sendToFrame,
@@ -121,7 +122,9 @@ chrome.commands.onCommand.addListener(async (command) => {
   }
   try {
     if (command === 'read-aloud') {
-      await sendToFrame(tabId, 0, { type: 'LOCAL_READ_ALOUD' })
+      // Drive PDF / Docs often keep the highlight in a nested frame — collect first.
+      const text = await collectSelectionFromTab(tabId)
+      await sendToFrame(tabId, 0, { type: 'LOCAL_READ_ALOUD', text } satisfies Message)
     } else if (command === 'stop-speaking') {
       await sendToFrame(tabId, 0, { type: 'LOCAL_STOP_SPEAKING' })
     } else {
@@ -251,6 +254,27 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
     case 'SPEAK_ENVELOPE':
       sendResponse({ ok: true })
       notifySpeakLifecycle(message)
+      break
+
+    case 'ARM_COPY_SPEAK':
+      sendResponse({ ok: true })
+      void (async () => {
+        const tabId = speakTabId ?? (await getActiveTabId())
+        if (tabId) void sendToAllFrames(tabId, { type: 'ARM_COPY_SPEAK' } satisfies Message)
+      })()
+      break
+
+    case 'SELECTION_FROM_COPY':
+      sendResponse({ ok: true })
+      void (async () => {
+        const tabId = speakTabId ?? (await getActiveTabId())
+        if (!tabId || !message.text?.trim()) return
+        // Unblock the top frame's armed waiter (don't start a second read-aloud).
+        await sendToFrame(tabId, 0, {
+          type: 'SELECTION_FROM_COPY',
+          text: message.text.trim(),
+        } satisfies Message)
+      })()
       break
 
     case 'WARMUP_TTS':

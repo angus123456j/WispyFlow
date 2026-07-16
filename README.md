@@ -78,6 +78,7 @@ If someone shares a `whispyflow-install.zip` (or you build one with `npm run pac
 - First dictation downloads a Whisper speech model (~64–136 MB) — one time, then cached  
 - First read-aloud downloads/loads the Kokoro voice model — one time, then cached (fast on Apple Silicon with WebGPU)  
 - Remap shortcuts anytime: [`chrome://extensions/shortcuts`](chrome://extensions/shortcuts)
+- **Google Drive PDFs:** highlight text → `⌘⇧Space` → when prompted, press `⌘C` once (Drive only exposes selection via copy)
 
 > **Note:** Chrome may show a banner that “extensions in developer mode” are active. That’s normal for free / sideloaded extensions that aren’t from the Web Store.
 

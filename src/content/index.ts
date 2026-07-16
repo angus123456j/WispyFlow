@@ -27,6 +27,7 @@ import {
 } from './overlay'
 import { insertTextAtCursor } from './insert-text'
 import { speakChinese, stopChineseSpeech } from './chinese-speak'
+import { captureLocalSelection, needsCopyFallback, armCopyCapture } from './capture-selection'
 
 const EXTENSION_VERSION = chrome.runtime.getManifest().version
 const REFRESH_HINT = 'WhispyFlow was reloaded — refresh this page (⌘R) to reconnect'
@@ -90,6 +91,8 @@ if (IS_BLANK_SUBFRAME && prepareInjection(EXTENSION_VERSION)) {
   let clipboardBuffer = ''
   let queue: Promise<void> = Promise.resolve()
   let speaking = false
+  let copyArm: { cancel: () => void } | null = null
+  let pendingCopyResolve: ((text: string) => void) | null = null
 
   function ensureOverlay(): void {
     if (overlayHost) return
@@ -97,53 +100,57 @@ if (IS_BLANK_SUBFRAME && prepareInjection(EXTENSION_VERSION)) {
     document.documentElement.appendChild(overlayHost)
   }
 
-  function getSelectedText(): string {
-    const fromWindow = (window.getSelection()?.toString() ?? '').trim()
-    if (fromWindow) return fromWindow
-
-    // Google Docs keeps focus (and sometimes selection) in a hidden iframe.
-    const docsIframe = document.querySelector<HTMLIFrameElement>('iframe.docs-texteventtarget-iframe')
-    const docsSelection = docsIframe?.contentDocument?.getSelection()?.toString()?.trim()
-    if (docsSelection) return docsSelection
-
-    return ''
+  async function captureSelection(): Promise<string> {
+    return captureLocalSelection()
   }
 
-  /**
-   * Google Docs paints on a canvas — there's often no DOM selection string.
-   * Fall back to a transient copy into the clipboard (then restore it).
-   */
-  async function captureSelection(): Promise<string> {
-    const direct = getSelectedText()
-    if (direct) return direct
+  function resolvePendingCopy(text: string): boolean {
+    if (!pendingCopyResolve) return false
+    const resolve = pendingCopyResolve
+    pendingCopyResolve = null
+    copyArm?.cancel()
+    copyArm = null
+    resolve(text)
+    return true
+  }
 
-    if (!location.hostname.includes('docs.google.com')) return ''
+  /** Drive PDF: wait for the next real ⌘C (viewer only exposes text that way). */
+  async function captureViaArmedCopy(): Promise<string> {
+    resolvePendingCopy('')
+    ensureOverlay()
+    updateOverlay('speaking', 'Press ⌘C to speak…')
+    showToast(overlayHost, 'Drive PDF: press ⌘C now to speak the highlight')
 
-    const iframe = document.querySelector<HTMLIFrameElement>('iframe.docs-texteventtarget-iframe')
-    const doc = iframe?.contentDocument
-    if (!doc) return ''
+    void chrome.runtime.sendMessage({ type: 'ARM_COPY_SPEAK' } satisfies Message).catch(() => {})
 
-    let previous = ''
-    try {
-      previous = await navigator.clipboard.readText()
-    } catch {
-      // Clipboard read may be blocked; still try the copy for current selection.
-    }
-
-    try {
-      doc.execCommand('copy')
-      const copied = (await navigator.clipboard.readText()).trim()
-      if (previous) {
-        try {
-          await navigator.clipboard.writeText(previous)
-        } catch {
-          // ignore restore failures
+    return new Promise<string>((resolve) => {
+      pendingCopyResolve = resolve
+      const local = armCopyCapture(12_000)
+      copyArm = local
+      void local.promise.then((text) => {
+        if (!resolvePendingCopy(text)) return
+        if (!text) {
+          updateOverlay('idle')
+          setTimeout(() => hideOverlay(overlayHost), 300)
+          showToast(overlayHost, 'No copy detected — highlight, ⌘⇧Space, then ⌘C')
         }
+      })
+    })
+  }
+
+  /** Child frames: listen for Drive's ⌘C and forward text to the top frame. */
+  function armCopyInThisFrame(): void {
+    const local = armCopyCapture(12_000)
+    void local.promise.then((text) => {
+      if (!text) return
+      if (window.top === window.self) {
+        if (!resolvePendingCopy(text)) void startReadAloud(text)
+        return
       }
-      return copied
-    } catch {
-      return ''
-    }
+      void chrome.runtime
+        .sendMessage({ type: 'SELECTION_FROM_COPY', text } satisfies Message)
+        .catch(() => {})
+    })
   }
 
   async function startReadAloud(explicitText?: string): Promise<void> {
@@ -153,10 +160,18 @@ if (IS_BLANK_SUBFRAME && prepareInjection(EXTENSION_VERSION)) {
       return
     }
 
-    const text = (explicitText?.trim() || (await captureSelection())).trim()
+    let text = (explicitText?.trim() || (await captureSelection())).trim()
+    if (!text && needsCopyFallback()) {
+      text = (await captureViaArmedCopy()).trim()
+    }
     if (!text) {
       ensureOverlay()
-      showToast(overlayHost, 'Select some text first, then press ⌘⇧Space')
+      showToast(
+        overlayHost,
+        needsCopyFallback()
+          ? 'Couldn’t read this PDF selection — open outside Drive, or use ⌘⇧Space then ⌘C'
+          : 'Select some text first, then press ⌘⇧Space',
+      )
       return
     }
 
@@ -229,6 +244,8 @@ if (IS_BLANK_SUBFRAME && prepareInjection(EXTENSION_VERSION)) {
 
   async function stopReadAloud(): Promise<void> {
     speaking = false
+    copyArm?.cancel()
+    copyArm = null
     stopSpeakEnvelope()
     stopChineseSpeech()
     try {
@@ -404,7 +421,28 @@ if (IS_BLANK_SUBFRAME && prepareInjection(EXTENSION_VERSION)) {
         break
 
       case 'LOCAL_READ_ALOUD':
-        void startReadAloud()
+        void startReadAloud(message.text)
+        sendResponse({ ok: true })
+        break
+
+      case 'GET_SELECTION':
+        void captureLocalSelection().then((text) => {
+          sendResponse({ text })
+        })
+        return true
+
+      case 'ARM_COPY_SPEAK':
+        // Top frame already armed inside captureViaArmedCopy; children must arm too.
+        if (window.top !== window.self) armCopyInThisFrame()
+        sendResponse({ ok: true })
+        break
+
+      case 'SELECTION_FROM_COPY':
+        if (message.text?.trim()) {
+          if (!resolvePendingCopy(message.text.trim())) {
+            void startReadAloud(message.text.trim())
+          }
+        }
         sendResponse({ ok: true })
         break
 

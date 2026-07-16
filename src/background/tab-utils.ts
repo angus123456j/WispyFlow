@@ -63,6 +63,34 @@ export async function sendToFrame(
   await chrome.tabs.sendMessage(tabId, message, { frameId })
 }
 
+/**
+ * Poll every frame for selected text (Drive PDF keeps selection in a child frame).
+ * First non-empty wins. Frames may use a transient copy fallback locally.
+ */
+export async function collectSelectionFromTab(tabId: number): Promise<string> {
+  await ensureContentScript(tabId)
+  const frameIds = await getFrameIds(tabId)
+
+  // Prefer the focused / deepest frames first — Drive PDF selection is rarely in 0.
+  const ordered = [...frameIds].sort((a, b) => b - a)
+
+  for (const frameId of ordered) {
+    try {
+      const result = (await chrome.tabs.sendMessage(
+        tabId,
+        { type: 'GET_SELECTION' } satisfies Message,
+        { frameId },
+      )) as { text?: string } | undefined
+      const text = result?.text?.trim()
+      if (text) return text
+    } catch {
+      // Frame without our script or mid-navigation.
+    }
+  }
+
+  return ''
+}
+
 export async function getActiveTabId(): Promise<number | null> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
   if (!tab?.id) return null
