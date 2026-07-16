@@ -1,6 +1,6 @@
 import { getSettings, saveSettings } from '../shared/storage'
-import { LANGUAGES } from '../shared/types'
-import type { Language, ModelSize } from '../shared/types'
+import { LANGUAGES, TTS_VOICES } from '../shared/types'
+import type { Language, ModelSize, TtsVoiceId } from '../shared/types'
 
 const status = document.getElementById('status')!
 
@@ -14,6 +14,17 @@ if (languageList) {
     .join('')
 }
 
+const voiceList = document.getElementById('voice-list')
+if (voiceList) {
+  voiceList.innerHTML = TTS_VOICES.map(
+    (voice) =>
+      `<label><input type="radio" name="ttsVoice" value="${voice.id}" ${voice.id === 'af_heart' ? 'checked' : ''} /> ${voice.name} · ${voice.gender} · ${voice.region}</label>`,
+  ).join('')
+}
+
+const speedEl = document.getElementById('tts-speed') as HTMLInputElement | null
+const speedLabel = document.getElementById('tts-speed-label')
+
 async function loadSettings(): Promise<void> {
   const settings = await getSettings()
 
@@ -26,6 +37,16 @@ async function loadSettings(): Promise<void> {
     `input[name="model"][value="${settings.model}"]`,
   )
   if (modelInput) modelInput.checked = true
+
+  const voiceInput = document.querySelector<HTMLInputElement>(
+    `input[name="ttsVoice"][value="${settings.ttsVoice}"]`,
+  )
+  if (voiceInput) voiceInput.checked = true
+
+  if (speedEl) {
+    speedEl.value = String(settings.ttsSpeed)
+    if (speedLabel) speedLabel.textContent = `${settings.ttsSpeed.toFixed(2)}×`
+  }
 }
 
 function selectedLanguage(): Language {
@@ -38,12 +59,19 @@ function selectedModel(): ModelSize {
   return (checked?.value as ModelSize) ?? 'whisper-base'
 }
 
+function selectedVoice(): TtsVoiceId {
+  const checked = document.querySelector<HTMLInputElement>('input[name="ttsVoice"]:checked')
+  return (checked?.value as TtsVoiceId) ?? 'af_heart'
+}
+
 async function persist(): Promise<void> {
   const current = await getSettings()
   await saveSettings({
     ...current,
     language: selectedLanguage(),
     model: selectedModel(),
+    ttsVoice: selectedVoice(),
+    ttsSpeed: speedEl ? Number(speedEl.value) : current.ttsSpeed,
   })
   status.textContent = 'Settings saved'
   setTimeout(() => {
@@ -51,8 +79,13 @@ async function persist(): Promise<void> {
   }, 2000)
 }
 
-document.querySelectorAll('input[name="language"], input[name="model"]').forEach((input) => {
+document.querySelectorAll('input[name="language"], input[name="model"], input[name="ttsVoice"]').forEach((input) => {
   input.addEventListener('change', () => void persist())
 })
+
+speedEl?.addEventListener('input', () => {
+  if (speedLabel) speedLabel.textContent = `${Number(speedEl.value).toFixed(2)}×`
+})
+speedEl?.addEventListener('change', () => void persist())
 
 void loadSettings()

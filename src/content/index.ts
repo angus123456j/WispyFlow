@@ -1,6 +1,6 @@
 import type { Message } from '../shared/messages'
 import type { Language, Settings } from '../shared/types'
-import { isContextInvalidatedError, isExtensionValid, isShortcutEvent, prepareInjection } from '../shared/constants'
+import { isContextInvalidatedError, isExtensionValid, isShortcutEvent, isReadAloudShortcut, isStopSpeakingShortcut, prepareInjection } from '../shared/constants'
 import { getSettings, saveSettings } from '../shared/storage'
 import {
   startMicCapture,
@@ -31,10 +31,26 @@ const IS_BLANK_SUBFRAME = window.top !== window.self && location.href === 'about
 
 if (IS_BLANK_SUBFRAME && prepareInjection(EXTENSION_VERSION)) {
   // Google Docs (and similar) focus a hidden about:blank iframe for keyboard
-  // input. Forward hold-to-talk events to the top frame, which owns the session.
+  // input. Forward shortcuts to the top frame, which owns the session.
   window.addEventListener(
     'keydown',
     (event) => {
+      if (isStopSpeakingShortcut(event)) {
+        event.preventDefault()
+        event.stopPropagation()
+        window.top?.postMessage({ __whispyflow: 'stop-speaking' }, '*')
+        return
+      }
+
+      if (isReadAloudShortcut(event)) {
+        event.preventDefault()
+        event.stopPropagation()
+        // Docs may keep a DOM selection in this iframe — send it along when present.
+        const selected = (window.getSelection()?.toString() ?? '').trim()
+        window.top?.postMessage({ __whispyflow: 'read-aloud', text: selected }, '*')
+        return
+      }
+
       if (!isShortcutEvent(event)) return
       event.preventDefault()
       event.stopPropagation()
@@ -46,7 +62,7 @@ if (IS_BLANK_SUBFRAME && prepareInjection(EXTENSION_VERSION)) {
   window.addEventListener(
     'keyup',
     (event) => {
-      const key = event.key
+      const key = event.key ?? ''
       if (key.toLowerCase() === 'u' || key === 'Meta' || key === 'Shift' || key === 'Control') {
         window.top?.postMessage({ __whispyflow: 'hold-end' }, '*')
       }
@@ -67,11 +83,114 @@ if (IS_BLANK_SUBFRAME && prepareInjection(EXTENSION_VERSION)) {
   let insertedAny = false
   let clipboardBuffer = ''
   let queue: Promise<void> = Promise.resolve()
+  let speaking = false
 
   function ensureOverlay(): void {
     if (overlayHost) return
     overlayHost = createOverlay()
     document.documentElement.appendChild(overlayHost)
+  }
+
+  function getSelectedText(): string {
+    const fromWindow = (window.getSelection()?.toString() ?? '').trim()
+    if (fromWindow) return fromWindow
+
+    // Google Docs keeps focus (and sometimes selection) in a hidden iframe.
+    const docsIframe = document.querySelector<HTMLIFrameElement>('iframe.docs-texteventtarget-iframe')
+    const docsSelection = docsIframe?.contentDocument?.getSelection()?.toString()?.trim()
+    if (docsSelection) return docsSelection
+
+    return ''
+  }
+
+  /**
+   * Google Docs paints on a canvas — there's often no DOM selection string.
+   * Fall back to a transient copy into the clipboard (then restore it).
+   */
+  async function captureSelection(): Promise<string> {
+    const direct = getSelectedText()
+    if (direct) return direct
+
+    if (!location.hostname.includes('docs.google.com')) return ''
+
+    const iframe = document.querySelector<HTMLIFrameElement>('iframe.docs-texteventtarget-iframe')
+    const doc = iframe?.contentDocument
+    if (!doc) return ''
+
+    let previous = ''
+    try {
+      previous = await navigator.clipboard.readText()
+    } catch {
+      // Clipboard read may be blocked; still try the copy for current selection.
+    }
+
+    try {
+      doc.execCommand('copy')
+      const copied = (await navigator.clipboard.readText()).trim()
+      if (previous) {
+        try {
+          await navigator.clipboard.writeText(previous)
+        } catch {
+          // ignore restore failures
+        }
+      }
+      return copied
+    } catch {
+      return ''
+    }
+  }
+
+  async function startReadAloud(explicitText?: string): Promise<void> {
+    if (sessionActive || starting) {
+      ensureOverlay()
+      showToast(overlayHost, 'Finish dictation first')
+      return
+    }
+
+    const text = (explicitText?.trim() || (await captureSelection())).trim()
+    if (!text) {
+      ensureOverlay()
+      showToast(overlayHost, 'Select some text first, then press ⌘⇧Space')
+      return
+    }
+
+    speaking = true
+    ensureOverlay()
+    updateOverlay('speaking', 'Starting…')
+
+    try {
+      const settings = await getSettings()
+      const result = (await chrome.runtime.sendMessage({
+        type: 'SPEAK_TEXT',
+        text,
+        voice: settings.ttsVoice,
+        speed: settings.ttsSpeed,
+      } satisfies Message)) as { ok?: boolean; error?: string }
+
+      // Background acks immediately; SPEAK_STARTED / SPEAK_DONE drive the UI after this.
+      if (result?.error) {
+        showError(result.error)
+        speaking = false
+      }
+    } catch (error) {
+      speaking = false
+      if (isContextInvalidatedError(error)) {
+        handleDisconnected()
+        return
+      }
+      showError(error instanceof Error ? error.message : 'Read-aloud failed')
+    }
+  }
+
+  async function stopReadAloud(): Promise<void> {
+    speaking = false
+    try {
+      await chrome.runtime.sendMessage({ type: 'STOP_SPEAKING' } satisfies Message)
+    } catch {
+      // ignore
+    }
+    updateOverlay('idle')
+    setTimeout(() => hideOverlay(overlayHost), 300)
   }
 
   function showError(message: string): void {
@@ -235,6 +354,43 @@ if (IS_BLANK_SUBFRAME && prepareInjection(EXTENSION_VERSION)) {
         sendResponse({ ok: true })
         break
 
+      case 'LOCAL_READ_ALOUD':
+        void startReadAloud()
+        sendResponse({ ok: true })
+        break
+
+      case 'LOCAL_STOP_SPEAKING':
+        void stopReadAloud()
+        sendResponse({ ok: true })
+        break
+
+      case 'SPEAK_PROGRESS':
+        speaking = true
+        ensureOverlay()
+        updateOverlay('speaking', message.stage)
+        sendResponse({ ok: true })
+        break
+
+      case 'SPEAK_STARTED':
+        speaking = true
+        ensureOverlay()
+        updateOverlay('speaking')
+        sendResponse({ ok: true })
+        break
+
+      case 'SPEAK_DONE':
+        speaking = false
+        updateOverlay('idle')
+        setTimeout(() => hideOverlay(overlayHost), 300)
+        sendResponse({ ok: true })
+        break
+
+      case 'SPEAK_ERROR':
+        speaking = false
+        showError(message.error)
+        sendResponse({ ok: true })
+        break
+
       case 'SHOW_TOAST':
         ensureOverlay()
         showToast(overlayHost, message.message)
@@ -250,6 +406,21 @@ if (IS_BLANK_SUBFRAME && prepareInjection(EXTENSION_VERSION)) {
     'keydown',
     (event) => {
       if (!isExtensionValid()) return
+
+      if (isStopSpeakingShortcut(event) || (speaking && event.key === 'Escape')) {
+        event.preventDefault()
+        event.stopPropagation()
+        void stopReadAloud()
+        return
+      }
+
+      if (isReadAloudShortcut(event)) {
+        event.preventDefault()
+        event.stopPropagation()
+        void startReadAloud()
+        return
+      }
+
       if (!isShortcutEvent(event)) return
       event.preventDefault()
       event.stopPropagation()
@@ -265,7 +436,7 @@ if (IS_BLANK_SUBFRAME && prepareInjection(EXTENSION_VERSION)) {
     'keyup',
     (event) => {
       if (!holdSession) return
-      const key = event.key
+      const key = event.key ?? ''
       if (key.toLowerCase() === 'u' || key === 'Meta' || key === 'Shift' || key === 'Control') {
         holdSession = false
         void endSession()
@@ -283,6 +454,9 @@ if (IS_BLANK_SUBFRAME && prepareInjection(EXTENSION_VERSION)) {
   })
 
   if (window.top === window.self) {
+    // Warm Kokoro as soon as a top-level page loads so speak starts faster.
+    void chrome.runtime.sendMessage({ type: 'WARMUP_TTS' } satisfies Message).catch(() => {})
+
     function mountWidget(language: Language): void {
       document.getElementById('whispyflow-fab')?.remove()
       const widget = createWidget(language, {
@@ -327,15 +501,20 @@ if (IS_BLANK_SUBFRAME && prepareInjection(EXTENSION_VERSION)) {
       }
     })
 
-    // Hold events forwarded from hidden input iframes (Google Docs).
+    // Events forwarded from hidden input iframes (Google Docs).
     window.addEventListener('message', (event) => {
-      const flag = (event.data as { __whispyflow?: string } | null)?.__whispyflow
+      const data = event.data as { __whispyflow?: string; text?: string } | null
+      const flag = data?.__whispyflow
       if (flag === 'hold-start' && !sessionActive && !starting) {
         holdSession = true
         void startSession()
       } else if (flag === 'hold-end' && holdSession) {
         holdSession = false
         void endSession()
+      } else if (flag === 'read-aloud') {
+        void startReadAloud(data?.text)
+      } else if (flag === 'stop-speaking') {
+        void stopReadAloud()
       }
     })
   }

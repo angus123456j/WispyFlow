@@ -15,6 +15,9 @@ function copyOrtRuntime(): Plugin {
       const sources = [
         resolve(__dirname, 'node_modules/onnxruntime-web/dist'),
         resolve(__dirname, 'node_modules/@huggingface/transformers/dist'),
+        // Kokoro pulls its own transformers@3 copy — copy its ORT files too.
+        resolve(__dirname, 'node_modules/kokoro-js/node_modules/@huggingface/transformers/dist'),
+        resolve(__dirname, 'node_modules/kokoro-js/node_modules/onnxruntime-web/dist'),
       ]
 
       for (const dir of sources) {
@@ -31,6 +34,20 @@ function copyOrtRuntime(): Plugin {
 
 export default defineConfig({
   plugins: [crx({ manifest }), copyOrtRuntime()],
+  resolve: {
+    alias: [
+      // Browser build of Kokoro (avoids Node fs/path; exposes env.wasmPaths).
+      { find: 'kokoro-js', replacement: resolve(__dirname, 'node_modules/kokoro-js/dist/kokoro.web.js') },
+      { find: 'fs/promises', replacement: resolve(__dirname, 'src/stubs/fs-promises.ts') },
+      { find: 'onnxruntime-node', replacement: resolve(__dirname, 'src/stubs/empty.ts') },
+      { find: 'fs', replacement: resolve(__dirname, 'src/stubs/empty.ts') },
+      { find: 'path', replacement: resolve(__dirname, 'src/stubs/path.ts') },
+      { find: 'os', replacement: resolve(__dirname, 'src/stubs/os.ts') },
+    ],
+  },
+  optimizeDeps: {
+    exclude: ['kokoro-js'],
+  },
   build: {
     rollupOptions: {
       preserveEntrySignatures: 'exports-only',

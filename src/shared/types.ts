@@ -34,16 +34,25 @@ export type Language = keyof typeof LANGUAGES
 
 export type ModelSize = 'whisper-tiny' | 'whisper-base'
 
+export type { TtsVoiceId } from './voices'
+export { TTS_VOICES, DEFAULT_TTS_VOICE, DEFAULT_TTS_SPEED } from './voices'
+
 export interface Settings {
   language: Language
   model: ModelSize
   showFab: boolean
+  /** Kokoro voice for read-aloud. */
+  ttsVoice: import('./voices').TtsVoiceId
+  /** Speech rate for read-aloud (0.7–1.4). */
+  ttsSpeed: number
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   language: 'auto',
   model: 'whisper-base',
   showFab: true,
+  ttsVoice: 'af_heart',
+  ttsSpeed: 1,
 }
 
-export type DictationState = 'idle' | 'loading' | 'recording' | 'transcribing'
+export type DictationState = 'idle' | 'loading' | 'recording' | 'transcribing' | 'speaking'

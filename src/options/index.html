@@ -10,19 +10,19 @@
     <main>
       <header>
         <h1>WhispyFlow</h1>
-        <p>Free, local voice dictation — powered by open-source Whisper</p>
+        <p>Free, local voice dictation &amp; read-aloud — Whisper + Kokoro</p>
       </header>
 
       <section>
         <h2>How to use</h2>
         <ol>
-          <li>Focus any text field on a webpage</li>
-          <li>Hold <kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>U</kbd> and speak — text streams in as you talk</li>
-          <li>Release the keys to finish</li>
-          <li>Or click the mic bubble (bottom-right) to toggle recording</li>
+          <li><strong>Dictate:</strong> focus a text field, hold <kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>U</kbd>, speak, release</li>
+          <li><strong>Read aloud:</strong> select text, press <kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd></li>
+          <li><strong>Stop speaking:</strong> <kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>X</kbd></li>
+          <li>Or use the mic bubble (bottom-right) for dictation</li>
         </ol>
         <p class="note">
-          Remap the shortcut at
+          Remap shortcuts at
           <a href="chrome://extensions/shortcuts" target="_blank">chrome://extensions/shortcuts</a>
         </p>
       </section>
@@ -31,6 +31,17 @@
         <h2>Language</h2>
         <p class="note">Auto-detect works across all languages; picking one improves accuracy.</p>
         <div id="language-list" class="language-grid"></div>
+      </section>
+
+      <section>
+        <h2>Read-aloud voice</h2>
+        <p class="note">Kokoro voices for speaking selected text (first use downloads ~80–150 MB).</p>
+        <div id="voice-list"></div>
+        <label class="speed-row">
+          Speed
+          <input type="range" id="tts-speed" min="0.7" max="1.4" step="0.05" value="1" />
+          <span id="tts-speed-label">1.00×</span>
+        </label>
       </section>
 
       <section>

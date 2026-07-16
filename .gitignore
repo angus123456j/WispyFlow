@@ -1,6 +1,8 @@
 node_modules/
 dist/
 releases/*.zip
-tts-demo/dist/
+tts-demo/
+voice-lab/
 .DS_Store
 *.local
+docs/logo-256.png

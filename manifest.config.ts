@@ -3,8 +3,8 @@ import { defineManifest } from '@crxjs/vite-plugin'
 export default defineManifest({
   manifest_version: 3,
   name: 'WhispyFlow',
-  description: 'Free, local voice dictation. Hold Cmd+Shift+U, speak, release — text streams in as you talk.',
-  version: '0.4.0',
+  description: 'Free, local voice dictation & read-aloud. Hold Cmd+Shift+U to dictate; select text + Cmd+Shift+Space to hear it.',
+  version: '0.5.7',
   icons: {
     '16': 'public/icons/icon-16.png',
     '48': 'public/icons/icon-48.png',
@@ -41,7 +41,7 @@ export default defineManifest({
       match_about_blank: true,
     },
   ],
-  permissions: ['storage', 'activeTab', 'offscreen', 'tabs', 'scripting', 'webNavigation', 'sidePanel'],
+  permissions: ['storage', 'activeTab', 'offscreen', 'tabs', 'scripting', 'webNavigation', 'sidePanel', 'alarms'],
   host_permissions: ['<all_urls>'],
   // Required for running the Whisper WASM engine inside extension pages
   content_security_policy: {
@@ -54,6 +54,22 @@ export default defineManifest({
         mac: 'Command+Shift+U',
       },
       description: 'Start / stop voice dictation',
+      global: true,
+    },
+    'read-aloud': {
+      suggested_key: {
+        default: 'Ctrl+Shift+Space',
+        mac: 'Command+Shift+Space',
+      },
+      description: 'Read selected text aloud',
+      global: true,
+    },
+    'stop-speaking': {
+      suggested_key: {
+        default: 'Ctrl+Shift+X',
+        mac: 'Command+Shift+X',
+      },
+      description: 'Stop read-aloud',
       global: true,
     },
   },

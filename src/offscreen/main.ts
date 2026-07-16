@@ -2,6 +2,7 @@ import { env, pipeline } from '@huggingface/transformers'
 import type { Message } from '../shared/messages'
 import { LANGUAGES } from '../shared/types'
 import type { Language, ModelSize } from '../shared/types'
+import { speakText, stopSpeaking, warmupTts } from './tts'
 
 // Load the ONNX runtime from files bundled in the extension — Chrome extensions
 // cannot import scripts from CDNs (Content Security Policy).
@@ -111,7 +112,34 @@ chrome.runtime.onMessage.addListener((message: Message, _sender, sendResponse) =
     return true
   }
 
+  if (message.type === 'SPEAK_IN_OFFSCREEN') {
+    void speakText(message.text, message.voice, message.speed)
+      .then(() => sendResponse({ ok: true }))
+      .catch((error: unknown) => {
+        console.error('[WhispyFlow] Speak error:', error)
+        const err = error instanceof Error ? error.message : 'Speech failed'
+        void chrome.runtime.sendMessage({ type: 'SPEAK_ERROR', error: err } satisfies Message).catch(() => {})
+        sendResponse({ error: err })
+      })
+    return true
+  }
+
+  if (message.type === 'STOP_SPEAKING_IN_OFFSCREEN') {
+    stopSpeaking()
+    sendResponse({ ok: true })
+    return false
+  }
+
+  if (message.type === 'WARMUP_TTS_IN_OFFSCREEN') {
+    warmupTts()
+    sendResponse({ ok: true })
+    return false
+  }
+
   return false
 })
 
 chrome.runtime.sendMessage({ type: 'OFFSCREEN_READY' } satisfies Message)
+// Warm the voice model as soon as the offscreen page is up so the first
+// read-aloud doesn't pay the full load cost.
+warmupTts()

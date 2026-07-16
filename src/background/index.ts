@@ -1,5 +1,5 @@
 import type { Message } from '../shared/messages'
-import type { Language, ModelSize } from '../shared/types'
+import type { Language, ModelSize, TtsVoiceId } from '../shared/types'
 import {
   clearBadge,
   getActiveTabId,
@@ -9,7 +9,10 @@ import {
 } from './tab-utils'
 
 const OFFSCREEN_URL = 'src/offscreen/index.html'
-const OFFSCREEN_REASONS = chrome.offscreen.Reason.BLOBS
+const OFFSCREEN_REASONS: chrome.offscreen.Reason[] = [
+  chrome.offscreen.Reason.BLOBS,
+  chrome.offscreen.Reason.AUDIO_PLAYBACK,
+]
 
 let offscreenReadyResolve: (() => void) | null = null
 
@@ -43,23 +46,14 @@ async function ensureOffscreenDocument(): Promise<void> {
   try {
     await chrome.offscreen.createDocument({
       url: OFFSCREEN_URL,
-      reasons: [OFFSCREEN_REASONS],
-      justification: 'Run local Whisper speech-to-text transcription',
+      reasons: OFFSCREEN_REASONS,
+      justification: 'Run local Whisper transcription and Kokoro text-to-speech',
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     if (!message.toLowerCase().includes('single offscreen')) throw error
   }
   await ready
-}
-
-async function closeOffscreenDocument(): Promise<void> {
-  try {
-    const existing = await getOffscreenContexts()
-    if (existing.length > 0) await chrome.offscreen.closeDocument()
-  } catch {
-    // already closed
-  }
 }
 
 async function transcribeInOffscreen(
@@ -77,14 +71,61 @@ async function transcribeInOffscreen(
   } satisfies Message) as Promise<{ text?: string; error?: string }>
 }
 
-chrome.commands.onCommand.addListener(async () => {
+async function speakInOffscreen(text: string, voice: TtsVoiceId, speed: number): Promise<void> {
+  await ensureOffscreenDocument()
+  // Fire-and-forget — audio + SPEAK_* lifecycle messages report progress.
+  void chrome.runtime.sendMessage({
+    type: 'SPEAK_IN_OFFSCREEN',
+    text,
+    voice,
+    speed,
+  } satisfies Message).catch((error: unknown) => {
+    const err = error instanceof Error ? error.message : 'Speech failed'
+    if (speakTabId) {
+      void sendToAllFrames(speakTabId, { type: 'SPEAK_ERROR', error: err })
+    }
+  })
+}
+
+async function stopSpeakingInOffscreen(): Promise<void> {
+  const existing = await getOffscreenContexts()
+  if (existing.length === 0) return
+  await chrome.runtime.sendMessage({ type: 'STOP_SPEAKING_IN_OFFSCREEN' } satisfies Message)
+}
+
+const KEEP_ALIVE_ALARM = 'whispyflow-keep-offscreen'
+
+function scheduleKeepAlive(): void {
+  void chrome.alarms.create(KEEP_ALIVE_ALARM, { periodInMinutes: 0.4 })
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name !== KEEP_ALIVE_ALARM) return
+  // Re-create the offscreen doc if Chrome tore it down — keeps Kokoro warm.
+  void (async () => {
+    try {
+      await ensureOffscreenDocument()
+      await chrome.runtime.sendMessage({ type: 'WARMUP_TTS_IN_OFFSCREEN' } satisfies Message)
+    } catch {
+      // ignore
+    }
+  })()
+})
+
+chrome.commands.onCommand.addListener(async (command) => {
   const tabId = await getActiveTabId()
   if (!tabId) {
     setBadge('!', '#dc2626')
     return
   }
   try {
-    await sendToFrame(tabId, 0, { type: 'LOCAL_TOGGLE' })
+    if (command === 'read-aloud') {
+      await sendToFrame(tabId, 0, { type: 'LOCAL_READ_ALOUD' })
+    } else if (command === 'stop-speaking') {
+      await sendToFrame(tabId, 0, { type: 'LOCAL_STOP_SPEAKING' })
+    } else {
+      await sendToFrame(tabId, 0, { type: 'LOCAL_TOGGLE' })
+    }
   } catch {
     setBadge('!', '#dc2626')
   }
@@ -94,9 +135,17 @@ chrome.runtime.onInstalled.addListener(() => {
   void chrome.action.setBadgeText({ text: 'OK' })
   void chrome.action.setBadgeBackgroundColor({ color: '#16a34a' })
   setTimeout(() => clearBadge(), 4000)
+  scheduleKeepAlive()
+  void ensureOffscreenDocument().catch(() => {})
+})
+
+chrome.runtime.onStartup.addListener(() => {
+  scheduleKeepAlive()
+  void ensureOffscreenDocument().catch(() => {})
 })
 
 let requesterTabId: number | null = null
+let speakTabId: number | null = null
 let lastProgressSent = 0
 
 chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) => {
@@ -118,9 +167,59 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
           })
         } finally {
           clearBadge()
-          // Keep the offscreen document open so the model stays loaded
-          // and the next dictation is fast.
         }
+      })()
+      return true
+
+    case 'SPEAK_TEXT':
+      speakTabId = sender.tab?.id ?? null
+      setBadge('♪', '#D04EEA')
+      // Acknowledge immediately — don't block the content script until audio ends.
+      void speakInOffscreen(message.text, message.voice, message.speed).finally(() => {
+        // Badge clears on SPEAK_DONE / SPEAK_ERROR via those handlers
+      })
+      sendResponse({ ok: true })
+      return false
+
+    case 'STOP_SPEAKING':
+      void (async () => {
+        await stopSpeakingInOffscreen()
+        clearBadge()
+        sendResponse({ ok: true })
+      })()
+      return true
+
+    case 'SPEAK_STARTED':
+      sendResponse({ ok: true })
+      if (speakTabId) void sendToAllFrames(speakTabId, message)
+      break
+
+    case 'SPEAK_DONE':
+      clearBadge()
+      sendResponse({ ok: true })
+      if (speakTabId) void sendToAllFrames(speakTabId, message)
+      break
+
+    case 'SPEAK_ERROR':
+      clearBadge()
+      sendResponse({ ok: true })
+      if (speakTabId) void sendToAllFrames(speakTabId, message)
+      break
+
+    case 'SPEAK_PROGRESS':
+      sendResponse({ ok: true })
+      if (speakTabId) void sendToAllFrames(speakTabId, message)
+      break
+
+    case 'WARMUP_TTS':
+      void (async () => {
+        try {
+          await ensureOffscreenDocument()
+          await chrome.runtime.sendMessage({ type: 'WARMUP_TTS_IN_OFFSCREEN' } satisfies Message)
+        } catch {
+          // ignore warmup failures
+        }
+        sendResponse({ ok: true })
       })()
       return true
 
@@ -132,11 +231,16 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
 
     case 'OFFSCREEN_PROGRESS': {
       const now = Date.now()
-      if (requesterTabId && now - lastProgressSent > 1000) {
+      const targetTab = speakTabId ?? requesterTabId
+      if (targetTab && now - lastProgressSent > 1000) {
         lastProgressSent = now
-        void sendToAllFrames(requesterTabId, {
+        const label =
+          (message.stage ?? '').toLowerCase().includes('voice')
+            ? `Downloading voice model… ${Math.round(message.progress * 100)}% (first time only)`
+            : `Downloading speech model… ${Math.round(message.progress * 100)}% (first time only)`
+        void sendToAllFrames(targetTab, {
           type: 'SHOW_TOAST',
-          message: `Downloading speech model… ${Math.round(message.progress * 100)}% (first time only)`,
+          message: label,
         })
       }
       sendResponse({ ok: true })

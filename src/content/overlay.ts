@@ -9,6 +9,7 @@ const STATE_LABELS: Record<DictationState, string> = {
   loading: 'Starting…',
   recording: 'Listening',
   transcribing: 'Transcribing…',
+  speaking: 'Speaking…',
 }
 
 const MIC_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>`
@@ -262,13 +263,16 @@ export function createOverlay(): HTMLElement {
       }
       .pill.recording .wavepath { stroke: #D04EEA; }
       .pill.transcribing .wavepath { stroke: #c99cd4; }
+      .pill.speaking .wavepath { stroke: #D04EEA; }
       /* The path is a repeating sine wave; sliding it left by exactly one
          wavelength on a linear loop reads as one continuous traveling wave. */
       .pill.recording .wavemover,
-      .pill.transcribing .wavemover {
+      .pill.transcribing .wavemover,
+      .pill.speaking .wavemover {
         animation: flow 1.1s linear infinite;
       }
       .pill.transcribing .wavemover { animation-duration: 0.65s; }
+      .pill.speaking .wavemover { animation-duration: 0.9s; }
       @keyframes flow {
         from { transform: translateX(0); }
         to { transform: translateX(-17px); }
@@ -323,20 +327,21 @@ export function updateOverlay(state: DictationState, detail?: string): void {
   if (!pill || !label) return
 
   if (state === 'idle') {
-    pill.classList.remove('visible', 'recording', 'transcribing')
+    pill.classList.remove('visible', 'recording', 'transcribing', 'speaking')
     return
   }
 
   pill.className = 'pill visible'
   if (state === 'recording') pill.classList.add('recording')
   if (state === 'transcribing') pill.classList.add('transcribing')
+  if (state === 'speaking') pill.classList.add('speaking')
 
   label.textContent = detail ?? STATE_LABELS[state]
 }
 
 export function hideOverlay(host: HTMLElement | null): void {
   const pill = host?.shadowRoot?.getElementById('pill')
-  if (pill) pill.classList.remove('visible', 'recording', 'transcribing')
+  if (pill) pill.classList.remove('visible', 'recording', 'transcribing', 'speaking')
 }
 
 export function showToast(host: HTMLElement | null, message: string): void {

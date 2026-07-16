@@ -1,92 +1,135 @@
-# WhispyFlow
+<p align="center">
+  <img src="docs/logo.png" alt="WhispyFlow logo" width="220" />
+</p>
 
-Free, open-source voice dictation for Chrome — a Wispr Flow-style experience that runs entirely in your browser.
+<h1 align="center">WhispyFlow</h1>
 
-- **Local & private** — Whisper runs on your device; audio never leaves your machine
-- **Hold-to-talk** — hold `⌘⇧U` (Mac) or `Ctrl+Shift+U` (Windows/Linux), speak, release
-- **Streaming** — text appears while you talk, not only after you stop
-- **20 languages** — English, Chinese, Spanish, French, German, Japanese, Korean, and more
-- **Works in web text fields** — Gmail, Google Docs, Instagram, Notion, and more
+<p align="center">
+  <strong>Free, open-source voice dictation &amp; read-aloud for Chrome</strong><br />
+  Local · Private · No subscription · No Chrome Web Store required
+</p>
 
-## Install (for friends — no coding)
+---
 
-If someone sent you a zip file:
+WhispyFlow is a Chrome extension that lets you **speak into any webpage** and **hear selected text read aloud** — powered by open-source AI that runs **on your own computer**.
 
-1. **Unzip** it — you should get a folder with `manifest.json` inside
-2. Open Chrome → `chrome://extensions`
-3. Turn on **Developer mode** (top-right)
-4. Click **Load unpacked**
-5. Select that unzipped folder (the one containing `manifest.json`)
-6. Go to any webpage, click a text field, hold `⌘⇧U` / `Ctrl+Shift+U`, and speak
+Audio and text stay on your device. Nothing is sent to a cloud speech API.
 
-On first use, WhispyFlow downloads the Whisper model (~64–136 MB). After that, it works offline.
+## Features
 
-**Note:** Chrome may show a small “unpacked extension” warning in developer mode. That’s normal for extensions not installed from the Chrome Web Store.
+- **Hold-to-talk dictation** — hold `⌘⇧U` (Mac) / `Ctrl+Shift+U` (Windows/Linux), speak, release — text streams in as you talk
+- **Read aloud** — select text, press `⌘⇧Space` / `Ctrl+Shift+Space` — Kokoro speaks it (WebGPU when available)
+- **Stop speaking** — `⌘⇧X` / `Ctrl+Shift+X` (or Escape)
+- **20+ languages** for dictation (Whisper) — English, Chinese, Spanish, French, Japanese, and more
+- **Works in** Gmail, Google Docs, Instagram, Notion, and most web text fields
+- **Sleek on-page mic** with language picker (can be hidden)
+- **100% free** — load it yourself in Chrome Developer mode
 
-## Build from source (developers)
+---
+
+## Install as a free Chrome extension (recommended)
+
+You do **not** need the Chrome Web Store. Anyone can install WhispyFlow in about a minute.
+
+### Option A — Build from this repo (best for GitHub users)
+
+**Requirements:** [Node.js](https://nodejs.org/) 18+ and Chrome.
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/whispyflow.git
-cd whispyflow
+git clone https://github.com/angus123456j/WispyFlow.git
+cd WispyFlow
 npm install
 npm run build
 ```
 
-Then load the `dist/` folder in Chrome (`chrome://extensions` → Developer mode → Load unpacked).
+Then in Chrome:
 
-## Usage
+1. Open **`chrome://extensions`**
+2. Turn on **Developer mode** (toggle in the top-right)
+3. Click **Load unpacked**
+4. Select the **`dist`** folder inside this project  
+   (`…/WispyFlow/dist`)
+5. Pin WhispyFlow from the puzzle-piece extension menu if you like
 
-1. Click into any text field on a webpage
-2. **Hold** `⌘⇧U` / `Ctrl+Shift+U` and speak — text streams in as you talk
-3. **Release** the keys to finish
-4. Or click the mic bubble (bottom-right) to toggle recording
+You’re done. Open any webpage and try the shortcuts below.
 
-Remap the shortcut at [chrome://extensions/shortcuts](chrome://extensions/shortcuts).
+### Option B — Pre-built zip (no Node.js)
 
-## Settings
+If someone shares a `whispyflow-install.zip` (or you build one with `npm run package`):
 
-Click the WhispyFlow toolbar icon, or right-click → **Options**.
+1. **Unzip** the file — you should see a folder that contains `manifest.json`
+2. Open **`chrome://extensions`**
+3. Turn on **Developer mode**
+4. Click **Load unpacked**
+5. Select that **unzipped folder** (the one with `manifest.json` inside)
 
-- **Language** — auto-detect or pick one of 20 languages
-- **Model** — `whisper-tiny` (faster) or `whisper-base` (recommended)
-- **Show mic button** — hide the on-page widget; the keyboard shortcut still works
+### After installing
 
-## Share with friends
+| Action | Mac | Windows / Linux |
+| --- | --- | --- |
+| **Dictate** (hold) | `⌘` `⇧` `U` | `Ctrl` `⇧` `U` |
+| **Read aloud** (select text first) | `⌘` `⇧` `Space` | `Ctrl` `⇧` `Space` |
+| **Stop speaking** | `⌘` `⇧` `X` | `Ctrl` `⇧` `X` |
 
-### Option A — Google Drive / email (easiest)
+- First dictation downloads a Whisper speech model (~64–136 MB) — one time, then cached  
+- First read-aloud downloads/loads the Kokoro voice model — one time, then cached (fast on Apple Silicon with WebGPU)  
+- Remap shortcuts anytime: [`chrome://extensions/shortcuts`](chrome://extensions/shortcuts)
 
-Share the pre-built zip from `releases/` (e.g. `whispyflow-v0.4.0-install.zip`). Friends unzip and use **Load unpacked** — no Node.js or build step.
+> **Note:** Chrome may show a banner that “extensions in developer mode” are active. That’s normal for free / sideloaded extensions that aren’t from the Web Store.
 
-To create a fresh zip after changes:
+---
+
+## Quick usage
+
+1. Click into a text box on any site (or select text to read aloud)
+2. **Dictate:** hold `⌘⇧U`, speak, release — words appear as you go  
+3. **Listen:** select a paragraph, press `⌘⇧Space`  
+4. Optional: use the cream mic bubble (bottom-right) for dictation; click the language chip to switch languages  
+5. Hide the bubble from the popup → toggle **Show mic button on pages** (shortcut still works)
+
+Full settings: click the WhispyFlow toolbar icon → **Settings**.
+
+---
+
+## Develop locally
 
 ```bash
-npm run build
-npm run package
-```
-
-### Option B — GitHub (open source)
-
-1. Create a repo on GitHub
-2. Push this project (source code only — `node_modules/` and `dist/` are gitignored)
-3. Optionally attach the install zip to a [GitHub Release](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
-
-Friends who want to **install only** → download the release zip.  
-Friends who want to **hack on it** → clone the repo, `npm install`, `npm run build`.
-
-## Architecture
-
-```
-Hold ⌘⇧U → Content Script (mic + UI) → Service Worker → Offscreen (Whisper WASM) → text field
-```
-
-## Development
-
-```bash
+npm install
 npm run dev
 ```
 
-Load the `dist/` folder in Chrome. CRXJS rebuilds on file changes.
+Load the `dist/` folder as **Load unpacked**. With the Vite + CRXJS setup, changes rebuild into `dist/`.
+
+```bash
+npm run build      # production build → dist/
+npm run package    # build + zip → releases/whispyflow-install.zip
+```
+
+---
+
+## Privacy
+
+- Dictation: Whisper runs locally (WASM)  
+- Read-aloud: Kokoro runs locally (WebGPU when available, otherwise WASM)  
+- No account, no paid API key, no speech cloud for core features  
+
+Models may be **downloaded once** from Hugging Face / model hosts into your browser cache; after that they work offline.
+
+---
+
+## Project layout (high level)
+
+```
+Hold ⌘⇧U  → content script (mic) → background → offscreen (Whisper) → insert text
+⌘⇧Space   → content script (selection) → background → offscreen (Kokoro) → play audio
+```
+
+---
 
 ## License
 
-MIT
+MIT — free to use, share, and modify.
+
+<p align="center">
+  <img src="docs/logo.png" alt="WhispyFlow" width="120" />
+</p>
