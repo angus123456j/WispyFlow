@@ -1,5 +1,6 @@
 import { LANGUAGES } from '../shared/types'
 import type { DictationState, Language } from '../shared/types'
+import { mountFluidWave, type FluidWaveHandle } from './fluid-wave'
 
 const HOST_ID = 'whispyflow-overlay-host'
 const FAB_ID = 'whispyflow-fab'
@@ -21,6 +22,9 @@ export interface WidgetCallbacks {
 }
 
 let widgetShadow: ShadowRoot | null = null
+let waveHandle: FluidWaveHandle | null = null
+let envelopeRaf = 0
+let envelopeToken = 0
 
 export function createWidget(language: Language, callbacks: WidgetCallbacks): HTMLElement {
   const host = document.createElement('div')
@@ -253,29 +257,11 @@ export function createOverlay(): HTMLElement {
         transform: translateX(-50%) translateY(0);
         opacity: 1;
       }
-      .wave { display: block; }
-      .wavepath {
-        fill: none;
-        stroke: #D9D5CC;
-        stroke-width: 1.5;
-        stroke-linecap: round;
-        transition: stroke 0.2s;
-      }
-      .pill.recording .wavepath { stroke: #D04EEA; }
-      .pill.transcribing .wavepath { stroke: #c99cd4; }
-      .pill.speaking .wavepath { stroke: #D04EEA; }
-      /* The path is a repeating sine wave; sliding it left by exactly one
-         wavelength on a linear loop reads as one continuous traveling wave. */
-      .pill.recording .wavemover,
-      .pill.transcribing .wavemover,
-      .pill.speaking .wavemover {
-        animation: flow 1.1s linear infinite;
-      }
-      .pill.transcribing .wavemover { animation-duration: 0.65s; }
-      .pill.speaking .wavemover { animation-duration: 0.9s; }
-      @keyframes flow {
-        from { transform: translateX(0); }
-        to { transform: translateX(-17px); }
+      .wave {
+        display: block;
+        width: 168px;
+        height: 18px;
+        flex-shrink: 0;
       }
       .label { color: #2c2a26; }
       .toast {
@@ -300,22 +286,94 @@ export function createOverlay(): HTMLElement {
       .toast.visible { opacity: 1; }
     </style>
     <div class="pill" id="pill">
-      <svg class="wave" width="51" height="16" viewBox="0 0 51 16" aria-hidden="true">
-        <defs>
-          <clipPath id="waveclip"><rect x="0" y="0" width="51" height="16" /></clipPath>
-        </defs>
-        <g clip-path="url(#waveclip)">
-          <g class="wavemover">
-            <path class="wavepath" d="M0 8 Q 4.25 1 8.5 8 T 17 8 T 25.5 8 T 34 8 T 42.5 8 T 51 8 T 59.5 8 T 68 8 T 76.5 8 T 85 8" />
-          </g>
-        </g>
-      </svg>
+      <canvas class="wave" id="wave" width="168" height="18" aria-hidden="true"></canvas>
       <div class="label" id="label">Listening</div>
     </div>
     <div class="toast" id="toast"></div>
   `
 
+  const canvas = shadow.getElementById('wave') as HTMLCanvasElement | null
+  if (canvas) {
+    waveHandle?.destroy()
+    waveHandle = mountFluidWave(canvas, {
+      width: 168,
+      height: 18,
+      amplitude: 1,
+      speed: 0.15,
+      slim: true,
+      palette: 'purple',
+    })
+    waveHandle.setActive(false)
+  }
+
   return host
+}
+
+function syncWaveForState(state: DictationState, opts?: { resetAmp?: boolean }): void {
+  if (!waveHandle) return
+  if (state === 'idle') {
+    waveHandle.setActive(false)
+    return
+  }
+
+  const resetAmp = opts?.resetAmp !== false
+  waveHandle.setActive(true)
+  if (state === 'loading') {
+    waveHandle.setPalette('grey')
+    if (resetAmp) waveHandle.setAmplitude(0.4)
+    waveHandle.setSpeed(0.08)
+  } else if (state === 'transcribing') {
+    waveHandle.setPalette('soft')
+    if (resetAmp) waveHandle.setAmplitude(0.55)
+    waveHandle.setSpeed(0.18)
+  } else if (state === 'recording') {
+    waveHandle.setPalette('purple')
+    if (resetAmp) waveHandle.setAmplitude(0.3)
+    waveHandle.setSpeed(0.12)
+  } else {
+    // Speaking: only seed floor on first enter — AUDIO_LEVEL owns amp after that.
+    waveHandle.setPalette('purple')
+    if (resetAmp) waveHandle.setAmplitude(0.35)
+    waveHandle.setSpeed(0.16)
+  }
+}
+
+/** Live speech energy → wave height (mic RMS or TTS envelope). */
+export function setOverlayAmplitude(level: number): void {
+  waveHandle?.setAmplitude(Math.max(0.2, Math.min(1.85, level)))
+}
+
+export function stopSpeakEnvelope(): void {
+  envelopeToken += 1
+  cancelAnimationFrame(envelopeRaf)
+  envelopeRaf = 0
+}
+
+/** Scrub a precomputed TTS amplitude envelope in the content process (no hot messages). */
+export function startSpeakEnvelope(levels: number[], durationMs: number): void {
+  stopSpeakEnvelope()
+  if (!waveHandle || levels.length === 0 || durationMs <= 0) return
+
+  waveHandle.setActive(true)
+  const token = envelopeToken
+  const started = performance.now()
+
+  const tick = () => {
+    if (token !== envelopeToken) return
+    const t = performance.now() - started
+    if (t >= durationMs) {
+      setOverlayAmplitude(0.3)
+      return
+    }
+    const idx = Math.min(
+      levels.length - 1,
+      Math.floor((t / durationMs) * levels.length),
+    )
+    setOverlayAmplitude(levels[idx] ?? 0.3)
+    envelopeRaf = requestAnimationFrame(tick)
+  }
+
+  envelopeRaf = requestAnimationFrame(tick)
 }
 
 export function updateOverlay(state: DictationState, detail?: string): void {
@@ -328,20 +386,32 @@ export function updateOverlay(state: DictationState, detail?: string): void {
 
   if (state === 'idle') {
     pill.classList.remove('visible', 'recording', 'transcribing', 'speaking')
+    syncWaveForState('idle')
     return
   }
+
+  const wasSame =
+    pill.classList.contains('visible') &&
+    ((state === 'speaking' && pill.classList.contains('speaking')) ||
+      (state === 'recording' && pill.classList.contains('recording')) ||
+      (state === 'transcribing' && pill.classList.contains('transcribing')) ||
+      (state === 'loading' && !pill.classList.contains('recording') && !pill.classList.contains('speaking') && !pill.classList.contains('transcribing')))
 
   pill.className = 'pill visible'
   if (state === 'recording') pill.classList.add('recording')
   if (state === 'transcribing') pill.classList.add('transcribing')
   if (state === 'speaking') pill.classList.add('speaking')
 
+  // Keep live mic/TTS amplitude — don't reset to floor on every progress tick.
+  syncWaveForState(state, { resetAmp: !wasSame })
   label.textContent = detail ?? STATE_LABELS[state]
 }
 
 export function hideOverlay(host: HTMLElement | null): void {
   const pill = host?.shadowRoot?.getElementById('pill')
   if (pill) pill.classList.remove('visible', 'recording', 'transcribing', 'speaking')
+  stopSpeakEnvelope()
+  syncWaveForState('idle')
 }
 
 export function showToast(host: HTMLElement | null, message: string): void {

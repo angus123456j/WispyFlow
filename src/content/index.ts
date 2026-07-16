@@ -2,12 +2,14 @@ import type { Message } from '../shared/messages'
 import type { Language, Settings } from '../shared/types'
 import { isContextInvalidatedError, isExtensionValid, isShortcutEvent, isReadAloudShortcut, isStopSpeakingShortcut, prepareInjection } from '../shared/constants'
 import { getSettings, saveSettings } from '../shared/storage'
+import { resolveSpeakPlan } from '../shared/lang'
 import {
   startMicCapture,
   stopMicCapture,
   recordingActive,
   drainPcm,
   bufferedSeconds,
+  setMicLevelListener,
   TARGET_RATE,
 } from './audio-recorder'
 import { float32ToWav } from '../offscreen/wav'
@@ -19,8 +21,12 @@ import {
   createWidget,
   updateWidgetLanguage,
   setFabRecording,
+  setOverlayAmplitude,
+  startSpeakEnvelope,
+  stopSpeakEnvelope,
 } from './overlay'
 import { insertTextAtCursor } from './insert-text'
+import { speakChinese, stopChineseSpeech } from './chinese-speak'
 
 const EXTENSION_VERSION = chrome.runtime.getManifest().version
 const REFRESH_HINT = 'WhispyFlow was reloaded — refresh this page (⌘R) to reconnect'
@@ -160,9 +166,48 @@ if (IS_BLANK_SUBFRAME && prepareInjection(EXTENSION_VERSION)) {
 
     try {
       const settings = await getSettings()
+      const plan = resolveSpeakPlan(text, settings.ttsOutputLang)
+      let speakText = text
+
+      if (plan.needsTranslation) {
+        updateOverlay(
+          'speaking',
+          plan.speakLang === 'en' ? 'Translating to English…' : 'Translating to Chinese…',
+        )
+        const translated = (await chrome.runtime.sendMessage({
+          type: 'TRANSLATE_TEXT',
+          text,
+          from: plan.sourceLang,
+          to: plan.speakLang,
+        } satisfies Message)) as { text?: string; error?: string }
+
+        if (translated?.error) {
+          showError(translated.error)
+          speaking = false
+          return
+        }
+        speakText = (translated?.text ?? '').trim()
+        if (!speakText) {
+          showError('Translation returned empty text')
+          speaking = false
+          return
+        }
+      }
+
+      if (plan.speakLang === 'zh') {
+        updateOverlay('speaking', 'Speaking Chinese…')
+        // Stop any leftover Kokoro audio from a previous read.
+        void chrome.runtime.sendMessage({ type: 'STOP_SPEAKING' } satisfies Message).catch(() => {})
+        await speakChinese(speakText, settings.ttsChineseVoice, settings.ttsSpeed)
+        speaking = false
+        updateOverlay('idle')
+        setTimeout(() => hideOverlay(overlayHost), 300)
+        return
+      }
+
       const result = (await chrome.runtime.sendMessage({
         type: 'SPEAK_TEXT',
-        text,
+        text: speakText,
         voice: settings.ttsVoice,
         speed: settings.ttsSpeed,
       } satisfies Message)) as { ok?: boolean; error?: string }
@@ -184,6 +229,8 @@ if (IS_BLANK_SUBFRAME && prepareInjection(EXTENSION_VERSION)) {
 
   async function stopReadAloud(): Promise<void> {
     speaking = false
+    stopSpeakEnvelope()
+    stopChineseSpeech()
     try {
       await chrome.runtime.sendMessage({ type: 'STOP_SPEAKING' } satisfies Message)
     } catch {
@@ -264,6 +311,7 @@ if (IS_BLANK_SUBFRAME && prepareInjection(EXTENSION_VERSION)) {
     setFabRecording(true)
 
     try {
+      setMicLevelListener((level) => setOverlayAmplitude(level))
       await startMicCapture()
       sessionActive = true
       insertedAny = false
@@ -307,6 +355,7 @@ if (IS_BLANK_SUBFRAME && prepareInjection(EXTENSION_VERSION)) {
     }
 
     setFabRecording(false)
+    setMicLevelListener(null)
     updateOverlay('transcribing')
 
     try {
@@ -378,8 +427,16 @@ if (IS_BLANK_SUBFRAME && prepareInjection(EXTENSION_VERSION)) {
         sendResponse({ ok: true })
         break
 
+      case 'SPEAK_ENVELOPE':
+        speaking = true
+        ensureOverlay()
+        startSpeakEnvelope(message.levels, message.durationMs)
+        sendResponse({ ok: true })
+        break
+
       case 'SPEAK_DONE':
         speaking = false
+        stopSpeakEnvelope()
         updateOverlay('idle')
         setTimeout(() => hideOverlay(overlayHost), 300)
         sendResponse({ ok: true })
@@ -387,6 +444,7 @@ if (IS_BLANK_SUBFRAME && prepareInjection(EXTENSION_VERSION)) {
 
       case 'SPEAK_ERROR':
         speaking = false
+        stopSpeakEnvelope()
         showError(message.error)
         sendResponse({ ok: true })
         break

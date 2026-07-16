@@ -10,7 +10,7 @@
     <main>
       <header>
         <h1>WhispyFlow</h1>
-        <p>Free, local voice dictation &amp; read-aloud — Whisper + Kokoro</p>
+        <p>Free, local voice dictation &amp; read-aloud — Whisper + Kokoro + local EN↔ZH</p>
       </header>
 
       <section>
@@ -34,14 +34,32 @@
       </section>
 
       <section>
-        <h2>Read-aloud voice</h2>
-        <p class="note">Kokoro voices for speaking selected text (first use downloads ~80–150 MB).</p>
+        <h2>Read-aloud output language</h2>
+        <p class="note">
+          Automatic speaks in the language you highlight. English / Chinese force that output
+          and translate when needed via <strong>Chrome’s built-in Translator</strong> (when
+          available) or <strong>Google Translate</strong> — no big Marian download.
+        </p>
+        <label><input type="radio" name="ttsOutputLang" value="auto" checked /> Automatic — detect &amp; speak</label>
+        <label><input type="radio" name="ttsOutputLang" value="en" /> Always English (translate Chinese → English)</label>
+        <label><input type="radio" name="ttsOutputLang" value="zh" /> Always Chinese (translate English → Chinese)</label>
+      </section>
+
+      <section>
+        <h2>English read-aloud voice</h2>
+        <p class="note">Kokoro voices for English (first use downloads ~80–150 MB).</p>
         <div id="voice-list"></div>
         <label class="speed-row">
           Speed
           <input type="range" id="tts-speed" min="0.7" max="1.4" step="0.05" value="1" />
           <span id="tts-speed-label">1.00×</span>
         </label>
+      </section>
+
+      <section>
+        <h2>Chinese read-aloud voice</h2>
+        <p class="note">Uses Chrome / macOS system voices (your audition shortlist).</p>
+        <div id="chinese-voice-list"></div>
       </section>
 
       <section>
@@ -58,7 +76,7 @@
 
       <section>
         <h2>Privacy</h2>
-        <p>All transcription runs locally in your browser. Audio never leaves your device.</p>
+        <p>Dictation &amp; English TTS stay on-device. Forced-language read-aloud may use Chrome’s built-in Translator or Google Translate over the network.</p>
       </section>
 
       <p id="status" class="status" role="status"></p>

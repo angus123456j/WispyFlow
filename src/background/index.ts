@@ -1,5 +1,6 @@
 import type { Message } from '../shared/messages'
 import type { Language, ModelSize, TtsVoiceId } from '../shared/types'
+import { translateFast } from '../shared/translate-fast'
 import {
   clearBadge,
   getActiveTabId,
@@ -148,6 +149,13 @@ let requesterTabId: number | null = null
 let speakTabId: number | null = null
 let lastProgressSent = 0
 
+/** Content tabs + options/popup pages listening for speak lifecycle. */
+function notifySpeakLifecycle(message: Message): void {
+  if (speakTabId) void sendToAllFrames(speakTabId, message)
+  // Options page voice samples (no tab id) — ignore errors if nobody is listening.
+  void chrome.runtime.sendMessage(message).catch(() => {})
+}
+
 chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) => {
   switch (message.type) {
     case 'TRANSCRIBE_AUDIO':
@@ -181,6 +189,35 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
       sendResponse({ ok: true })
       return false
 
+    case 'TRANSLATE_TEXT':
+      speakTabId = sender.tab?.id ?? speakTabId
+      void (async () => {
+        setBadge('文', '#D04EEA')
+        try {
+          const tabId = speakTabId
+          const text = await translateFast(message.text, message.from, message.to, (stage, progress) => {
+            if (tabId) {
+              void sendToAllFrames(tabId, {
+                type: 'SPEAK_PROGRESS',
+                stage,
+                progress,
+              })
+            }
+            void chrome.runtime
+              .sendMessage({ type: 'SPEAK_PROGRESS', stage, progress } satisfies Message)
+              .catch(() => {})
+          })
+          sendResponse({ text })
+        } catch (error) {
+          sendResponse({
+            error: error instanceof Error ? error.message : 'Translation failed',
+          })
+        } finally {
+          clearBadge()
+        }
+      })()
+      return true
+
     case 'STOP_SPEAKING':
       void (async () => {
         await stopSpeakingInOffscreen()
@@ -191,24 +228,29 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
 
     case 'SPEAK_STARTED':
       sendResponse({ ok: true })
-      if (speakTabId) void sendToAllFrames(speakTabId, message)
+      notifySpeakLifecycle(message)
       break
 
     case 'SPEAK_DONE':
       clearBadge()
       sendResponse({ ok: true })
-      if (speakTabId) void sendToAllFrames(speakTabId, message)
+      notifySpeakLifecycle(message)
       break
 
     case 'SPEAK_ERROR':
       clearBadge()
       sendResponse({ ok: true })
-      if (speakTabId) void sendToAllFrames(speakTabId, message)
+      notifySpeakLifecycle(message)
       break
 
     case 'SPEAK_PROGRESS':
       sendResponse({ ok: true })
-      if (speakTabId) void sendToAllFrames(speakTabId, message)
+      notifySpeakLifecycle(message)
+      break
+
+    case 'SPEAK_ENVELOPE':
+      sendResponse({ ok: true })
+      notifySpeakLifecycle(message)
       break
 
     case 'WARMUP_TTS':

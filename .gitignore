@@ -3,6 +3,9 @@ dist/
 releases/*.zip
 tts-demo/
 voice-lab/
+chinese-tts-demo/node_modules/
+chinese-tts-demo/public/voices/*.bin
+wave-lab/node_modules/
 .DS_Store
 *.local
 docs/logo-256.png

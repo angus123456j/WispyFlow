@@ -1,6 +1,7 @@
 import { KokoroTTS, env as kokoroEnv } from 'kokoro-js'
 import type { TtsVoiceId } from '../shared/types'
 import type { Message } from '../shared/messages'
+import { mapTtsNormEnergyToWave } from '../shared/audio-level'
 
 kokoroEnv.wasmPaths = chrome.runtime.getURL('ort/')
 
@@ -10,17 +11,133 @@ kokoroEnv.wasmPaths = chrome.runtime.getURL('ort/')
  * so we no longer slice every ~72 chars (that caused audible gaps).
  */
 const MAX_UNIT_CHARS = 320
+const ENVELOPE_HZ = 28
 
 let tts: KokoroTTS | null = null
 let loading: Promise<KokoroTTS> | null = null
-let currentAudio: HTMLAudioElement | null = null
 let speakGeneration = 0
 let playChain: Promise<void> = Promise.resolve()
 /** Which backend the warm engine is using — surfaced in the UI. */
 let activeDevice: 'webgpu' | 'wasm' | null = null
 
+let playCtx: AudioContext | null = null
+let currentSource: AudioBufferSourceNode | null = null
+
 function notify(message: Message): void {
   void chrome.runtime.sendMessage(message).catch(() => {})
+}
+
+function getPlayContext(): AudioContext {
+  if (!playCtx || playCtx.state === 'closed') {
+    playCtx = new AudioContext()
+  }
+  return playCtx
+}
+
+function stopCurrentSource(): void {
+  if (currentSource) {
+    try {
+      currentSource.onended = null
+      currentSource.stop()
+    } catch {
+      // already stopped
+    }
+    try {
+      currentSource.disconnect()
+    } catch {
+      // ignore
+    }
+    currentSource = null
+  }
+}
+
+function utterancePeak(pcm: Float32Array): number {
+  let peak = 0
+  for (let i = 0; i < pcm.length; i += 8) {
+    const a = Math.abs(pcm[i])
+    if (a > peak) peak = a
+  }
+  return peak > 1e-5 ? peak : 1
+}
+
+function rmsWindow(pcm: Float32Array, start: number, length: number): number {
+  const end = Math.min(pcm.length, start + length)
+  if (end <= start) return 0
+  let sum = 0
+  for (let i = start; i < end; i++) {
+    const s = pcm[i]
+    sum += s * s
+  }
+  return Math.sqrt(sum / (end - start))
+}
+
+/** One amplitude sample per envelope frame — scrubbed by the content script. */
+function buildEnvelope(pcm: Float32Array, sampleRate: number): { levels: number[]; durationMs: number } {
+  const peak = utterancePeak(pcm)
+  const hop = Math.max(1, Math.floor(sampleRate / ENVELOPE_HZ))
+  const levels: number[] = []
+  for (let i = 0; i < pcm.length; i += hop) {
+    const energy = Math.min(1, rmsWindow(pcm, i, hop) / peak)
+    levels.push(mapTtsNormEnergyToWave(energy))
+  }
+  if (levels.length === 0) levels.push(0.35)
+  return { levels, durationMs: (pcm.length / sampleRate) * 1000 }
+}
+
+type PlayableAudio = {
+  audio: Float32Array
+  sampling_rate: number
+}
+
+function playRawAudio(raw: PlayableAudio, generation: number): Promise<void> {
+  if (generation !== speakGeneration) return Promise.resolve()
+
+  return (async () => {
+    const ctx = getPlayContext()
+    if (ctx.state === 'suspended') await ctx.resume()
+    if (generation !== speakGeneration) return
+
+    const pcm = raw.audio
+    const rate = raw.sampling_rate
+    const envelope = buildEnvelope(pcm, rate)
+    const buffer = ctx.createBuffer(1, pcm.length, rate)
+    buffer.getChannelData(0).set(pcm)
+
+    stopCurrentSource()
+
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.connect(ctx.destination)
+    currentSource = source
+
+    // Send envelope once as playback starts — content scrubs it in-process.
+    notify({
+      type: 'SPEAK_ENVELOPE',
+      levels: envelope.levels,
+      durationMs: envelope.durationMs,
+    })
+
+    await new Promise<void>((resolve, reject) => {
+      source.onended = () => {
+        if (currentSource === source) currentSource = null
+        resolve()
+      }
+
+      try {
+        source.start()
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error('Audio playback failed'))
+      }
+    })
+  })()
+}
+
+function enqueuePlay(raw: PlayableAudio, generation: number): void {
+  playChain = playChain
+    .then(() => playRawAudio(raw, generation))
+    .catch((error) => {
+      if (generation === speakGeneration) throw error
+    })
 }
 
 function reportProgress(progress: unknown): void {
@@ -62,7 +179,6 @@ async function loadWebGpu(): Promise<KokoroTTS> {
 
   notify({ type: 'SPEAK_PROGRESS', stage: 'Starting GPU voice engine…' })
 
-  // Kokoro docs: use fp32 with WebGPU.
   return withTimeout(
     KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', {
       dtype: 'fp32',
@@ -135,48 +251,8 @@ export function getTtsDevice(): 'webgpu' | 'wasm' | null {
 
 export function stopSpeaking(): void {
   speakGeneration += 1
-  if (currentAudio) {
-    currentAudio.pause()
-    currentAudio.src = ''
-    currentAudio = null
-  }
+  stopCurrentSource()
   playChain = Promise.resolve()
-}
-
-function playBlob(blob: Blob, generation: number): Promise<void> {
-  if (generation !== speakGeneration) return Promise.resolve()
-
-  return new Promise<void>((resolve, reject) => {
-    if (generation !== speakGeneration) {
-      resolve()
-      return
-    }
-
-    const url = URL.createObjectURL(blob)
-    const el = new Audio(url)
-    currentAudio = el
-
-    el.onended = () => {
-      URL.revokeObjectURL(url)
-      if (currentAudio === el) currentAudio = null
-      resolve()
-    }
-    el.onerror = () => {
-      URL.revokeObjectURL(url)
-      if (currentAudio === el) currentAudio = null
-      reject(new Error('Audio playback failed'))
-    }
-
-    void el.play().catch(reject)
-  })
-}
-
-function enqueuePlay(blob: Blob, generation: number): void {
-  playChain = playChain
-    .then(() => playBlob(blob, generation))
-    .catch((error) => {
-      if (generation === speakGeneration) throw error
-    })
 }
 
 function chunkByWords(text: string, maxChars: number): string[] {
@@ -205,7 +281,6 @@ function chunkByWords(text: string, maxChars: number): string[] {
   return chunks
 }
 
-/** Prefer sentence boundaries; only hard-wrap huge run-ons. */
 function splitIntoSpeakUnits(text: string): string[] {
   const rough = text.match(/[^.!?…\n]+[.!?…]+(?:["'"\)\]]+)?|[^.!?…\n]+/g) ?? [text]
   const units: string[] = []
@@ -258,13 +333,13 @@ export async function speakText(
   if (generation !== speakGeneration) return
 
   notify({ type: 'SPEAK_STARTED' })
-  enqueuePlay(firstAudio.toBlob(), generation)
+  enqueuePlay(firstAudio, generation)
 
   for (const unit of rest) {
     if (generation !== speakGeneration) break
     const audio = await engine.generate(unit, opts)
     if (generation !== speakGeneration) break
-    enqueuePlay(audio.toBlob(), generation)
+    enqueuePlay(audio, generation)
   }
 
   await playChain

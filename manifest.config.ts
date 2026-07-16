@@ -4,7 +4,7 @@ export default defineManifest({
   manifest_version: 3,
   name: 'WhispyFlow',
   description: 'Free, local voice dictation & read-aloud. Hold Cmd+Shift+U to dictate; select text + Cmd+Shift+Space to hear it.',
-  version: '0.5.7',
+  version: '0.6.7',
   icons: {
     '16': 'public/icons/icon-16.png',
     '48': 'public/icons/icon-48.png',

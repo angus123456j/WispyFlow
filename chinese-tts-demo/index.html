@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="/favicon.png" type="image/png" />
+    <title>WhispyFlow — Chinese TTS Lab</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        font-family: "Noto Sans SC", "PingFang SC", "Hiragino Sans GB",
+          -apple-system, BlinkMacSystemFont, sans-serif;
+        background:
+          radial-gradient(1200px 500px at 10% -10%, rgba(208, 78, 234, 0.12), transparent 55%),
+          radial-gradient(900px 400px at 100% 0%, rgba(45, 120, 200, 0.08), transparent 50%),
+          #F2F0EC;
+        color: #2c2a26;
+        min-height: 100vh;
+        -webkit-font-smoothing: antialiased;
+      }
+      .shell {
+        max-width: 860px;
+        margin: 0 auto;
+        padding: 28px 20px 64px;
+      }
+      header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 22px;
+      }
+      h1 {
+        font-size: 1.45rem;
+        letter-spacing: -0.4px;
+        font-weight: 650;
+      }
+      .sub {
+        margin-top: 6px;
+        color: #8a857c;
+        font-size: 0.9rem;
+        line-height: 1.45;
+        max-width: 38rem;
+      }
+      .badge {
+        flex-shrink: 0;
+        padding: 5px 10px;
+        border-radius: 999px;
+        background: #fff;
+        border: 1px solid #E4E1D8;
+        font-size: 11px;
+        font-weight: 600;
+        color: #B03BC9;
+      }
+      .card {
+        background: #FAF9F6;
+        border: 1px solid #E4E1D8;
+        border-radius: 14px;
+        padding: 16px;
+        margin-bottom: 14px;
+      }
+      label.field {
+        display: block;
+        font-size: 11.5px;
+        font-weight: 650;
+        letter-spacing: 0.3px;
+        text-transform: uppercase;
+        color: #8a857c;
+        margin-bottom: 8px;
+      }
+      textarea {
+        width: 100%;
+        min-height: 88px;
+        resize: vertical;
+        padding: 12px 14px;
+        border: 1px solid #E4E1D8;
+        border-radius: 10px;
+        background: #fff;
+        color: #2c2a26;
+        font: inherit;
+        font-size: 16px;
+        line-height: 1.55;
+        outline: none;
+      }
+      textarea:focus { border-color: #D04EEA; }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+        margin-top: 12px;
+      }
+      .speed {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        color: #55514a;
+      }
+      input[type="range"] {
+        width: 120px;
+        accent-color: #D04EEA;
+      }
+      button.primary {
+        padding: 9px 14px;
+        border: none;
+        border-radius: 10px;
+        background: #D04EEA;
+        color: #fff;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button.primary:hover { background: #BC3BD6; }
+      button.primary:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      button.ghost {
+        padding: 9px 12px;
+        border: 1px solid #E4E1D8;
+        border-radius: 10px;
+        background: #fff;
+        color: #3d3a35;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      button.ghost:hover { background: #F2F0EC; }
+      .status {
+        margin-top: 10px;
+        font-size: 13px;
+        color: #8a857c;
+        min-height: 1.3em;
+        line-height: 1.45;
+      }
+      .status.busy { color: #B03BC9; font-weight: 600; }
+      .status.err { color: #dc2626; font-weight: 600; }
+      h2 {
+        font-size: 0.95rem;
+        margin: 18px 0 8px;
+        letter-spacing: -0.2px;
+      }
+      .hint {
+        font-size: 12.5px;
+        color: #8a857c;
+        margin: 0 0 12px;
+        line-height: 1.45;
+      }
+      .samples {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+      .sample {
+        text-align: left;
+        padding: 10px 12px;
+        border: 1px solid #E4E1D8;
+        border-radius: 10px;
+        background: #fff;
+        font: inherit;
+        font-size: 13.5px;
+        color: #3d3a35;
+        cursor: pointer;
+        line-height: 1.4;
+      }
+      .sample:hover {
+        border-color: #D04EEA;
+        background: #FCF8FD;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+        gap: 8px;
+      }
+      .voice {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 3px;
+        padding: 11px 12px;
+        border: 1px solid #E4E1D8;
+        border-radius: 12px;
+        background: #fff;
+        cursor: pointer;
+        text-align: left;
+        font: inherit;
+        transition: border-color 0.12s, box-shadow 0.12s, transform 0.12s;
+      }
+      .voice:hover {
+        border-color: #D04EEA;
+        transform: translateY(-1px);
+      }
+      .voice.active {
+        border-color: #D04EEA;
+        box-shadow: 0 0 0 2px rgba(208, 78, 234, 0.18);
+      }
+      .voice .name {
+        font-size: 13.5px;
+        font-weight: 650;
+        color: #2c2a26;
+      }
+      .voice .meta {
+        font-size: 11px;
+        color: #8a857c;
+        line-height: 1.35;
+      }
+      .voice .id {
+        margin-top: 2px;
+        font-size: 10.5px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: #B03BC9;
+      }
+      footer {
+        margin-top: 28px;
+        font-size: 12px;
+        color: #A8A399;
+        line-height: 1.5;
+      }
+      .note {
+        margin-top: 10px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: rgba(208, 78, 234, 0.06);
+        border: 1px solid rgba(208, 78, 234, 0.15);
+        font-size: 12.5px;
+        color: #6b6560;
+        line-height: 1.45;
+      }
+      .boot {
+        margin-bottom: 14px;
+        padding: 14px 16px;
+        border-radius: 14px;
+        background: #fff;
+        border: 1px solid #E4E1D8;
+        font-size: 14px;
+        color: #B03BC9;
+        font-weight: 600;
+      }
+      .boot.ok { color: #2f6b3a; }
+      .boot.err { color: #dc2626; }
+      .empty {
+        padding: 16px;
+        border-radius: 12px;
+        border: 1px dashed #E4E1D8;
+        color: #8a857c;
+        font-size: 13px;
+        line-height: 1.45;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <div class="boot" id="boot">正在读取系统中文语音… Loading Chrome Chinese voices…</div>
+
+      <header>
+        <div>
+          <h1>中文朗读实验室 · Chinese TTS Lab</h1>
+          <p class="sub">
+            Shortlist locked to the three voices you liked:
+            <strong>Google 普通话 (大陆)</strong>,
+            <strong>Google 國語 (台湾)</strong>, and
+            <strong>Meijia</strong>.
+          </p>
+        </div>
+        <div class="badge" id="engine-badge">Chrome Speech</div>
+      </header>
+
+      <div class="card">
+        <label class="field" for="text">中文文本 Chinese text</label>
+        <textarea id="text">你好，这是 WhispyFlow。我想听听本地中文语音合成听起来怎么样。</textarea>
+        <div class="row">
+          <label class="speed">
+            Speed
+            <input id="speed" type="range" min="0.7" max="1.4" step="0.05" value="1" />
+            <span id="speed-label">1.00×</span>
+          </label>
+          <button class="primary" id="speak" disabled>朗读 Speak</button>
+          <button class="ghost" id="stop" type="button">停止 Stop</button>
+        </div>
+        <p class="status busy" id="status">Detecting Chinese voices…</p>
+        <p class="note">
+          Free, unlimited, no model download. Quality depends on which Chinese voices
+          Chrome/macOS installed (e.g. Ting-Ting, Meijia, Google 普通话).
+          Pick favorites here before we wire Chinese read-aloud into WhispyFlow.
+        </p>
+      </div>
+
+      <h2>快捷例句 Sample lines</h2>
+      <p class="hint">Click a line to load it and speak with the selected voice.</p>
+      <div class="samples" id="samples"></div>
+
+      <h2>Saved voices</h2>
+      <p class="hint">Only your three picks are shown. Click a card to hear it.</p>
+      <div class="grid" id="voices"></div>
+      <div class="empty" id="empty" hidden></div>
+
+      <footer>
+        Open <strong>http://localhost:5199</strong> · Web Speech API · no Hugging Face download
+      </footer>
+    </div>
+
+    <script>
+      window.__zhTtsBoot = function (msg, kind) {
+        var el = document.getElementById('boot')
+        var st = document.getElementById('status')
+        if (el) {
+          el.textContent = msg
+          el.className = 'boot' + (kind === 'ok' ? ' ok' : kind === 'err' ? ' err' : '')
+        }
+        if (st && kind !== 'ok') {
+          st.textContent = msg
+          st.className = 'status' + (kind === 'err' ? ' err' : ' busy')
+        }
+      }
+    </script>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

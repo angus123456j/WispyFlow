@@ -18,7 +18,11 @@ Audio and text stay on your device. Nothing is sent to a cloud speech API.
 ## Features
 
 - **Hold-to-talk dictation** — hold `⌘⇧U` (Mac) / `Ctrl+Shift+U` (Windows/Linux), speak, release — text streams in as you talk
-- **Read aloud** — select text, press `⌘⇧Space` / `Ctrl+Shift+Space` — Kokoro speaks it (WebGPU when available)
+- **Read aloud** — select text, press `⌘⇧Space` / `Ctrl+Shift+Space`
+  - English: local Kokoro TTS (WebGPU when available)
+  - Chinese: Chrome/macOS system voices (普通话 / 國語 / Meijia)
+  - Output language: **auto** (match the text), or force **English** / **Chinese** (translates locally when needed)
+- **Speech-reactive status pill** — fluid purple wave that follows mic energy while dictating and TTS amplitude while speaking
 - **Stop speaking** — `⌘⇧X` / `Ctrl+Shift+X` (or Escape)
 - **20+ languages** for dictation (Whisper) — English, Chinese, Spanish, French, Japanese, and more
 - **Works in** Gmail, Google Docs, Instagram, Notion, and most web text fields
@@ -110,8 +114,10 @@ npm run package    # build + zip → releases/whispyflow-install.zip
 ## Privacy
 
 - Dictation: Whisper runs locally (WASM)  
-- Read-aloud: Kokoro runs locally (WebGPU when available, otherwise WASM)  
-- No account, no paid API key, no speech cloud for core features  
+- English read-aloud: Kokoro runs locally (WebGPU when available, otherwise WASM)  
+- Chinese read-aloud: on-device Chrome / macOS `speechSynthesis` voices  
+- Forced EN↔ZH output uses on-device translation when available, with a lightweight public translate fallback only when needed  
+- No account, no paid API key, no speech cloud for core dictation / English TTS  
 
 Models may be **downloaded once** from Hugging Face / model hosts into your browser cache; after that they work offline.
 
@@ -121,8 +127,15 @@ Models may be **downloaded once** from Hugging Face / model hosts into your brow
 
 ```
 Hold ⌘⇧U  → content script (mic) → background → offscreen (Whisper) → insert text
-⌘⇧Space   → content script (selection) → background → offscreen (Kokoro) → play audio
+⌘⇧Space   → content script (selection)
+              ├─ English → background → offscreen (Kokoro) → play + wave envelope
+              └─ Chinese → content script (speechSynthesis) → play
 ```
+
+Optional labs (not required to use the extension):
+
+- `wave-lab/` — speaking-pill animation experiments (`npm install && npm run dev` inside the folder)
+- `chinese-tts-demo/` — Chinese voice picker lab
 
 ---
 

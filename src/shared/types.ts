@@ -37,14 +37,30 @@ export type ModelSize = 'whisper-tiny' | 'whisper-base'
 export type { TtsVoiceId } from './voices'
 export { TTS_VOICES, DEFAULT_TTS_VOICE, DEFAULT_TTS_SPEED } from './voices'
 
+export type { TtsOutputMode, SpeakLang } from './lang'
+export type { ChineseVoiceId } from './chinese-voices'
+export {
+  CHINESE_VOICES,
+  DEFAULT_CHINESE_VOICE,
+  resolveChineseVoice,
+} from './chinese-voices'
+
 export interface Settings {
   language: Language
   model: ModelSize
   showFab: boolean
-  /** Kokoro voice for read-aloud. */
+  /** Kokoro voice for English read-aloud. */
   ttsVoice: import('./voices').TtsVoiceId
   /** Speech rate for read-aloud (0.7–1.4). */
   ttsSpeed: number
+  /**
+   * Read-aloud output language:
+   * - auto: speak in the language of the selection
+   * - en / zh: force that language (local translate when needed)
+   */
+  ttsOutputLang: import('./lang').TtsOutputMode
+  /** Preferred Chrome/macOS Chinese voice. */
+  ttsChineseVoice: import('./chinese-voices').ChineseVoiceId
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -53,6 +69,8 @@ export const DEFAULT_SETTINGS: Settings = {
   showFab: true,
   ttsVoice: 'af_heart',
   ttsSpeed: 1,
+  ttsOutputLang: 'auto',
+  ttsChineseVoice: 'google-zh-cn',
 }
 
 export type DictationState = 'idle' | 'loading' | 'recording' | 'transcribing' | 'speaking'
